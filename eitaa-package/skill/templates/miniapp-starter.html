@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>برنامک نمونه</title>
+  <!-- MUST be the first script; never self-host this file -->
+  <script src="https://developer.eitaa.com/eitaa-web-app.js"></script>
+  <style>
+    :root {
+      color-scheme: var(--tg-color-scheme, light);
+      --bg: var(--tg-theme-bg-color, #fff);
+      --fg: var(--tg-theme-text-color, #111);
+      --hint: var(--tg-theme-hint-color, #888);
+      --card: var(--tg-theme-secondary-bg-color, #f4f4f5);
+      --accent: var(--tg-theme-button-color, #2a9d8f);
+      --accent-fg: var(--tg-theme-button-text-color, #fff);
+      --safe-top: var(--tg-content-safe-area-inset-top, 0px);
+      --safe-bottom: var(--tg-content-safe-area-inset-bottom, 0px);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Vazirmatn, Vazir, Tahoma, sans-serif;
+      background: var(--bg); color: var(--fg);
+      padding: calc(var(--safe-top) + 12px) 16px calc(var(--safe-bottom) + 88px);
+    }
+    .card { background: var(--card); border-radius: 16px; padding: 16px; }
+    .row { display: flex; align-items: center; gap: 10px; }
+    .muted { color: var(--hint); font-size: 13px; }
+    button.primary {
+      width: 100%; min-height: 48px; border: 0; border-radius: 12px;
+      background: var(--accent); color: var(--accent-fg); font-size: 16px; font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="row"><strong id="name">کاربر مهمان</strong></div>
+    <p class="muted" id="meta">در حال اتصال…</p>
+  </div>
+
+  <p style="margin-top:16px">
+    <button class="primary" id="share">اشتراک‌گذاری در ایتا</button>
+  </p>
+
+  <script>
+    const wa = window.Eitaa && window.Eitaa.WebApp;
+    const inEitaa = !!wa && wa.initData !== '' && wa.initData !== undefined;
+
+    if (inEitaa) {
+      document.getElementById('name').textContent =
+        [wa.initDataUnsafe && wa.initDataUnsafe.user && wa.initDataUnsafe.user.first_name,
+         wa.initDataUnsafe && wa.initDataUnsafe.user && wa.initDataUnsafe.user.last_name]
+          .filter(Boolean).join(' ') || 'کاربر ایتا';
+      document.getElementById('meta').textContent =
+        'پلتفرم: ' + wa.platform + ' · نسخه کیت: ' + wa.version + ' · ' + wa.colorScheme;
+
+      // 1) tell Eitaa we're ready  2) fill the height  3) protect an unfinished form
+      wa.ready();
+      wa.expand();
+      if (wa.enableClosingConfirmation) wa.enableClosingConfirmation();
+
+      if (wa.BackButton) wa.BackButton.hide();   // this is the root route
+
+      // Send the raw initData to your server once, then use YOUR session token.
+      fetch('/auth/eitaa', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ initData: wa.initData })
+      }).catch(function () {});
+    } else {
+      document.getElementById('meta').textContent =
+        'حالت پیش‌نمایش (خارج از ایتا) — SDK فعال نیست';
+    }
+
+    document.getElementById('share').addEventListener('click', function () {
+      const url = 'https://eitaa.com/share/url?url=' + encodeURIComponent(location.href);
+      if (wa) wa.openEitaaLink(url);
+      else window.open(url, '_blank');
+    });
+  </script>
+</body>
+</html>
