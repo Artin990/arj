@@ -229,17 +229,3 @@ Implement these exact 9 tables in PostgreSQL (with `CREATE TABLE IF NOT EXISTS` 
 Keep modular extension points for: affiliate links (`c_{slug}_ref_{uid}`), `BiometricManager` (`isVersionAtLeast('1.6')` + fallback), `showScanQrPopup`, MRR dashboard & 3-day expiry cron, and live gateway webhook post-Enamad.
 
 ---
-
-# PART 4: FINAL AUTONOMOUS KICKOFF PROMPT (Copy & Paste to Agent)
-
-```text
-Read ARJ_SPEC_DRIVEN_PLAN.md completely. It is our single source of truth (AGENTS.md + SPEC.md + PLAN.md).
-Execute Phases 0, 1, 2, 3, 4, and 5 sequentially and autonomously.
-
-Strict Rules:
-1. Follow every Hard Constraint in Part 1 without exception (brand «ارج» / arj_app, no Eitaa branding, no file-archive wording, no in-app chat, no phone login, no fake live gateway, Feature-Detection on enableWindowSecure, 2-step User-Gesture-safe openLink, encodeURIComponent on all Persian URL params, 3 mandatory UI states).
-2. Infrastructure: Standard PostgreSQL on VPS via `pg` (`DATABASE_URL`). Do NOT use Supabase SDK. Provide `npm run db:migrate` and `npm run db:seed`, and store allowed uploads in `UPLOAD_DIR` served at `/uploads/...`.
-3. After each phase, run `npx tsc --noEmit` and `npm run build` and fix every error before moving to the next phase.
-4. Do not stop to ask questions; use `.env.example` and safe defaults so the app builds cleanly and works out of the box in `?demo=1` mode.
-5. When Phase 5 is complete, output a concise summary of created files, verification results, and the exact commands to run migrate, seed, and start on VPS.
-```
