@@ -41,7 +41,7 @@ interface DialogState {
 interface AppContextValue {
   user: AppUser | null;
   token: string | null;
-  authStatus: 'loading' | 'authenticated' | 'expired' | 'error';
+  authStatus: 'loading' | 'authenticated' | 'expired' | 'error' | 'outside_eitaa';
   authError: string | null;
   isDemo: boolean;
   isOnline: boolean;
@@ -160,7 +160,7 @@ function MiniAppShell({ children }: { children: React.ReactNode }) {
   const authStartedRef = useRef(false);
 
   const [authStatus, setAuthStatus] = useState<
-    'loading' | 'authenticated' | 'expired' | 'error'
+    'loading' | 'authenticated' | 'expired' | 'error' | 'outside_eitaa'
   >('loading');
   const [authError, setAuthError] = useState<string | null>(null);
   const [isDemo, setIsDemo] = useState(false);
@@ -197,6 +197,11 @@ function MiniAppShell({ children }: { children: React.ReactNode }) {
     const insideEitaa = isInsideEitaa();
     const demoAllowed = !insideEitaa && isDemoModeEnabled();
     setIsDemo(demoAllowed);
+
+    if (!insideEitaa && !demoAllowed) {
+      setAuthStatus('outside_eitaa');
+      return;
+    }
 
     const deviceId = getOrCreateDeviceId();
     const urlParams =
@@ -511,7 +516,23 @@ function MiniAppShell({ children }: { children: React.ReactNode }) {
           <OfflineBanner onRetry={retryConnection} retrying={retrying} />
         )}
 
-        {authStatus === 'expired' ? (
+        {authStatus === 'outside_eitaa' ? (
+          <main className="mx-auto flex min-h-[80vh] max-w-md flex-col items-center justify-center gap-4 px-5 py-16 text-center">
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[var(--tg-theme-secondary-bg-color,#f1f5f9)] text-3xl">
+              🌿
+            </div>
+            <h1 className="text-xl font-bold">ارج فقط درون ایتا اجرا می‌شود</h1>
+            <p className="text-sm leading-7 arj-hint">
+              برای استفاده از باشگاه حامیان و دسترسی به محتوای ویژه، این برنامه را مستقیماً از داخل ایتا باز کنید.
+            </p>
+            <a
+              href="https://eitaa.com/arj_app"
+              className="arj-btn-primary inline-flex min-h-[44px] items-center justify-center px-6 text-sm font-semibold"
+            >
+              باز کردن ارج در ایتا
+            </a>
+          </main>
+        ) : authStatus === 'expired' ? (
           <main className="mx-auto flex max-w-lg flex-col items-center justify-center gap-4 px-4 py-16 text-center">
             <h1 className="text-lg font-bold">نشست منقضی شد</h1>
             <p className="text-sm arj-hint">{authError}</p>
