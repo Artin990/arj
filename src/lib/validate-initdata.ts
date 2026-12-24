@@ -42,7 +42,7 @@ function buildDecodedCheckString(params: URLSearchParams): string {
       entries.push([key, value]);
     }
   });
-  entries.sort(([a], [b]) => a.localeCompare(b));
+  entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return entries.map(([k, v]) => `${k}=${v}`).join('\n');
 }
 
@@ -57,7 +57,7 @@ function buildRawCheckString(rawInitData: string): string {
       entries.push([key, value]);
     }
   }
-  entries.sort(([a], [b]) => a.localeCompare(b));
+  entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return entries.map(([k, v]) => `${k}=${v}`).join('\n');
 }
 
@@ -126,6 +126,8 @@ export function validateInitData(
 
   const matched = candidates.find((c) => timingSafeHexEqual(c.hash, providedHash));
   if (!matched) {
+    const keys = Array.from(params.keys()).sort().join(',');
+    console.warn(`[auth] initData HMAC mismatch: keys=${keys} tokenLen=${appToken.length} hashLen=${providedHash.length}`);
     return {
       ok: false,
       code: 'INVALID_HASH',
