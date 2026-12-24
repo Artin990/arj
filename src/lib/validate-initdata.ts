@@ -38,7 +38,7 @@ function timingSafeHexEqual(a: string, b: string): boolean {
 function buildDecodedCheckString(params: URLSearchParams): string {
   const entries: Array<[string, string]> = [];
   params.forEach((value, key) => {
-    if (key !== 'hash') {
+    if (key !== 'hash' && key !== 'signature') {
       entries.push([key, value]);
     }
   });
@@ -53,7 +53,7 @@ function buildRawCheckString(rawInitData: string): string {
     const eqIndex = pair.indexOf('=');
     const key = eqIndex === -1 ? pair : pair.slice(0, eqIndex);
     const value = eqIndex === -1 ? '' : pair.slice(eqIndex + 1);
-    if (key !== 'hash') {
+    if (key !== 'hash' && key !== 'signature') {
       entries.push([key, value]);
     }
   }
