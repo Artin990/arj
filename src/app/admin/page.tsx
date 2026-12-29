@@ -21,11 +21,14 @@ import {
   AlertTriangle,
   CheckCircle2,
   XCircle,
+  Flag,
+  Eye,
+  BadgeCheck,
 } from 'lucide-react';
 import { formatToman, toPersianDigits } from '@/lib/format';
 import { getPostCategoryLabel } from '@/lib/validators';
 
-type AdminTab = 'dashboard' | 'creators' | 'posts' | 'coupons' | 'security';
+type AdminTab = 'dashboard' | 'review' | 'creators' | 'posts' | 'coupons' | 'security';
 type LogSubTab = 'moderation' | 'audit' | 'logins';
 
 interface AdminOverview {
@@ -37,6 +40,9 @@ interface AdminOverview {
     paidOrders: number;
     totalRevenueToman: number;
     blockedAttempts24h: number;
+    pendingReviewPosts: number;
+    pendingCreators: number;
+    openReports: number;
   };
   creators: Array<{
     id: string;
@@ -44,6 +50,8 @@ interface AdminOverview {
     title: string;
     category: string;
     eitaa_channel_url: string;
+    verification_status: 'pending' | 'verified' | 'rejected';
+    verification_note: string | null;
     created_at: string;
     posts_count: number;
     active_subs_count: number;
@@ -53,6 +61,13 @@ interface AdminOverview {
     title: string;
     access_type: string;
     content_category: string;
+    moderation_status: 'pending_review' | 'approved' | 'rejected';
+    moderation_note: string | null;
+    cover_image_url: string | null;
+    video_url: string | null;
+    attachment_url: string | null;
+    attachment_name: string | null;
+    media_images: string[];
     single_price_toman: number | null;
     likes_count: number;
     created_at: string;
@@ -110,6 +125,15 @@ interface AdminOverview {
     succeeded: boolean;
     created_at: string;
   }>;
+  reports: Array<{
+    id: string;
+    target_type: 'post' | 'creator';
+    target_id: string;
+    reason: string;
+    details: string | null;
+    status: 'open' | 'reviewed' | 'dismissed';
+    created_at: string;
+  }>;
 }
 
 const AUDIT_LABELS: Record<string, string> = {
@@ -119,10 +143,23 @@ const AUDIT_LABELS: Record<string, string> = {
   admin_logout: 'خروج',
   admin_revoke_all_sessions: 'لغو همه نشست‌ها',
   creator_deleted: 'حذف سازنده',
+  creator_verification_updated: 'تغییر وضعیت احراز هویت سازنده',
   post_deleted: 'حذف مطلب',
+  post_moderation_approved: 'تأیید نظارت انسانی مطلب',
+  post_moderation_rejected: 'رد نظارت انسانی مطلب',
+  report_reviewed: 'رسیدگی به گزارش تخلف',
+  report_dismissed: 'رد گزارش تخلف',
   coupon_created: 'ایجاد کد تخفیف',
   coupon_activated: 'فعال‌سازی کد تخفیف',
   coupon_deactivated: 'غیرفعال‌سازی کد تخفیف',
+};
+
+const REPORT_REASON_LABELS: Record<string, string> = {
+  copyright: 'نقض حق نشر (کپی‌رایت)',
+  forbidden_content: 'محتوای غیرمجاز',
+  fraud: 'کلاهبرداری یا فریب',
+  inappropriate_media: 'رسانه نامناسب',
+  other: 'سایر موارد',
 };
 
 const MODERATION_CATEGORY_LABELS: Record<string, string> = {
@@ -134,10 +171,11 @@ const MODERATION_CATEGORY_LABELS: Record<string, string> = {
   spam_anomaly: 'هرزنامه یا نرخ غیرمجاز',
 };
 
-const MODERATION_SOURCE_LABELS: Record<string, string> = {
+  const MODERATION_SOURCE_LABELS: Record<string, string> = {
   post_create: 'انتشار مطلب',
   creator_create: 'ثبت سازنده',
   creator_update: 'ویرایش سازنده',
+  tier_upsert: 'سطح عضویت',
   upload: 'آپلود فایل',
 };
 
@@ -200,6 +238,7 @@ export default function SuperAdminPage() {
     const t = params.get('tab');
     if (
       t === 'dashboard' ||
+      t === 'review' ||
       t === 'creators' ||
       t === 'posts' ||
       t === 'coupons' ||
@@ -390,6 +429,96 @@ export default function SuperAdminPage() {
         setOverview(null);
       } else {
         setStatusMsg({ type: 'err', text: r.error || 'خطا در لغو نشست‌ها.' });
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleVerifyCreator = async (
+    id: string,
+    verificationStatus: 'verified' | 'rejected'
+  ) => {
+    const key = `verify:${id}`;
+    setBusyKey(key);
+    try {
+      const r = await adminMutate(`/api/admin/creators/${id}`, 'PATCH', {
+        verificationStatus,
+      });
+      if (r.ok) {
+        setStatusMsg({
+          type: 'ok',
+          text:
+            verificationStatus === 'verified'
+              ? 'احراز هویت سازنده تأیید شد.'
+              : 'احراز هویت سازنده رد شد.',
+        });
+        await loadOverview();
+      } else {
+        setStatusMsg({
+          type: 'err',
+          text: r.error || 'خطا در بروزرسانی وضعیت احراز هویت.',
+        });
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleModeratePost = async (
+    id: string,
+    moderationStatus: 'approved' | 'rejected'
+  ) => {
+    const key = `modpost:${id}`;
+    setBusyKey(key);
+    try {
+      const r = await adminMutate(`/api/admin/posts/${id}`, 'PATCH', {
+        moderationStatus,
+      });
+      if (r.ok) {
+        setStatusMsg({
+          type: 'ok',
+          text:
+            moderationStatus === 'approved'
+              ? 'مطلب پس از نظارت انسانی تأیید و منتشر شد.'
+              : 'مطلب رد شد و برای عموم نمایش داده نمی‌شود.',
+        });
+        await loadOverview();
+      } else {
+        setStatusMsg({
+          type: 'err',
+          text: r.error || 'خطا در ثبت نتیجه نظارت.',
+        });
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleUpdateReport = async (
+    id: string,
+    status: 'reviewed' | 'dismissed'
+  ) => {
+    const key = `report:${id}`;
+    setBusyKey(key);
+    try {
+      const r = await adminMutate(`/api/admin/reports/${id}`, 'PATCH', {
+        status,
+      });
+      if (r.ok) {
+        setStatusMsg({
+          type: 'ok',
+          text:
+            status === 'reviewed'
+              ? 'گزارش به‌عنوان رسیدگی‌شده ثبت شد.'
+              : 'گزارش رد شد.',
+        });
+        await loadOverview();
+      } else {
+        setStatusMsg({
+          type: 'err',
+          text: r.error || 'خطا در بروزرسانی گزارش.',
+        });
       }
     } finally {
       setBusyKey(null);
@@ -748,10 +877,26 @@ export default function SuperAdminPage() {
 
         {/* Mobile-Safe Horizontal Scrollable Navigation Tabs */}
         <nav aria-label="بخش‌های پنل مدیریت" className="-mx-3 px-3 sm:mx-0 sm:px-0">
-          <div className="arj-seg flex gap-1.5 overflow-x-auto sm:grid sm:grid-cols-5 sm:overflow-visible">
+          <div className="arj-seg flex gap-1.5 overflow-x-auto sm:grid sm:grid-cols-6 sm:overflow-visible">
             {(
               [
                 ['dashboard', 'داشبورد'],
+                [
+                  'review',
+                  `نظارت انسانی${
+                    overview &&
+                    overview.kpi.pendingReviewPosts +
+                      overview.kpi.pendingCreators +
+                      overview.kpi.openReports >
+                      0
+                      ? ` (${toPersianDigits(
+                          overview.kpi.pendingReviewPosts +
+                            overview.kpi.pendingCreators +
+                            overview.kpi.openReports
+                        )})`
+                      : ''
+                  }`,
+                ],
                 ['creators', 'سازندگان'],
                 ['posts', 'مطالب'],
                 ['coupons', 'کد تخفیف'],
@@ -831,6 +976,22 @@ export default function SuperAdminPage() {
                       ? 'text-[#d64545]'
                       : 'text-[#1e9e6a]',
                 },
+                {
+                  label: 'صف نظارت انسانی',
+                  value: toPersianDigits(
+                    overview.kpi.pendingReviewPosts +
+                      overview.kpi.pendingCreators +
+                      overview.kpi.openReports
+                  ),
+                  icon: Eye,
+                  tone:
+                    overview.kpi.pendingReviewPosts +
+                      overview.kpi.pendingCreators +
+                      overview.kpi.openReports >
+                    0
+                      ? 'text-[#d64545]'
+                      : 'text-[#1e9e6a]',
+                },
               ].map((item) => {
                 const Icon = item.icon;
                 return (
@@ -904,6 +1065,343 @@ export default function SuperAdminPage() {
           </div>
         )}
 
+        {/* HUMAN MODERATION REVIEW QUEUE TAB */}
+        {tab === 'review' && overview && (
+          <div className="arj-enter space-y-5">
+            {/* 1. Pending Media / Posts Human Review */}
+            <section className="arj-card overflow-hidden">
+              <div className="flex items-center justify-between border-b border-[#e5e9f1] px-4 py-3">
+                <h2 className="flex items-center gap-2 text-[14px] font-black text-[#0f2449]">
+                  <Eye className="h-4 w-4 text-[#0f2449]" aria-hidden="true" />
+                  <span>
+                    صف نظارت انسانی رسانه‌ها و مطالب (
+                    {toPersianDigits(
+                      overview.posts.filter(
+                        (p) => p.moderation_status === 'pending_review'
+                      ).length
+                    )}
+                    )
+                  </span>
+                </h2>
+              </div>
+              <div className="divide-y divide-[#eef1f7]">
+                {overview.posts.filter(
+                  (p) => p.moderation_status === 'pending_review'
+                ).length === 0 ? (
+                  <p className="p-5 text-center text-[13px] text-[#6b7690]">
+                    مطلبی در انتظار بررسی انسانی رسانه نیست.
+                  </p>
+                ) : (
+                  overview.posts
+                    .filter((p) => p.moderation_status === 'pending_review')
+                    .map((p) => {
+                      const key = `modpost:${p.id}`;
+                      return (
+                        <div key={p.id} className="space-y-3 px-4 py-4">
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                            <div className="min-w-0 flex-1">
+                              <div className="font-black text-[#0f2449]">
+                                {p.title}
+                              </div>
+                              <div className="mt-1 text-[12px] text-[#6b7690]">
+                                {p.creator_title} •{' '}
+                                {getPostCategoryLabel(p.content_category)} •{' '}
+                                {formatDateTimeFa(p.created_at)}
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 gap-2">
+                              <button
+                                type="button"
+                                disabled={busyKey === key}
+                                onClick={() =>
+                                  void handleModeratePost(p.id, 'approved')
+                                }
+                                className={`inline-flex h-[40px] items-center gap-1.5 rounded-[12px] bg-[#1e9e6a] px-3.5 text-[12px] font-extrabold text-white transition-opacity hover:opacity-90 ${FOCUS_RING}`}
+                              >
+                                <CheckCircle2
+                                  className="h-4 w-4"
+                                  aria-hidden="true"
+                                />
+                                <span>تأیید انتشار</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyKey === key}
+                                onClick={() =>
+                                  void handleModeratePost(p.id, 'rejected')
+                                }
+                                className={`inline-flex h-[40px] items-center gap-1.5 rounded-[12px] border border-[#d64545]/30 bg-[#d64545]/10 px-3.5 text-[12px] font-extrabold text-[#d64545] transition-colors hover:bg-[#d64545]/18 ${FOCUS_RING}`}
+                              >
+                                <XCircle
+                                  className="h-4 w-4"
+                                  aria-hidden="true"
+                                />
+                                <span>رد مطلب</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Media preview strip for human reviewer */}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {p.cover_image_url && (
+                              <a
+                                href={p.cover_image_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="group relative overflow-hidden rounded-xl border border-[#e5e9f1]"
+                              >
+                                <img
+                                  src={p.cover_image_url}
+                                  alt="تصویر شاخص"
+                                  className="h-20 w-28 object-cover"
+                                />
+                                <span className="absolute right-1 bottom-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                  کاور
+                                </span>
+                              </a>
+                            )}
+                            {p.media_images.map((imgUrl, idx) => (
+                              <a
+                                key={`${p.id}-img-${idx}`}
+                                href={imgUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="overflow-hidden rounded-xl border border-[#e5e9f1]"
+                              >
+                                <img
+                                  src={imgUrl}
+                                  alt={`گالری ${idx + 1}`}
+                                  className="h-20 w-24 object-cover"
+                                />
+                              </a>
+                            ))}
+                            {p.video_url && (
+                              <a
+                                href={p.video_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#eef1f7] px-3 text-[12px] font-bold text-[#0f2449] hover:bg-[#e5e9f1]"
+                              >
+                                <ExternalLink
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                />
+                                <span>بررسی ویدیو</span>
+                              </a>
+                            )}
+                            {p.attachment_url && (
+                              <a
+                                href={p.attachment_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#fff4d9] px-3 text-[12px] font-bold text-[#0f2449] hover:opacity-90"
+                              >
+                                <ExternalLink
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  بررسی پیوست (
+                                  {p.attachment_name || 'فایل'})
+                                </span>
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                )}
+              </div>
+            </section>
+
+            {/* 2. Seller KYC Verification Queue */}
+            <section className="arj-card overflow-hidden">
+              <div className="border-b border-[#e5e9f1] px-4 py-3">
+                <h2 className="flex items-center gap-2 text-[14px] font-black text-[#0f2449]">
+                  <BadgeCheck
+                    className="h-4 w-4 text-[#0f2449]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    صف احراز هویت فروشندگان (
+                    {toPersianDigits(
+                      overview.creators.filter(
+                        (c) => c.verification_status === 'pending'
+                      ).length
+                    )}
+                    )
+                  </span>
+                </h2>
+              </div>
+              <div className="divide-y divide-[#eef1f7]">
+                {overview.creators.filter(
+                  (c) => c.verification_status === 'pending'
+                ).length === 0 ? (
+                  <p className="p-5 text-center text-[13px] text-[#6b7690]">
+                    درخواست احراز هویت جدیدی در صف نیست.
+                  </p>
+                ) : (
+                  overview.creators
+                    .filter((c) => c.verification_status === 'pending')
+                    .map((c) => {
+                      const key = `verify:${c.id}`;
+                      return (
+                        <div
+                          key={c.id}
+                          className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="font-black text-[#0f2449]">
+                              {c.title}
+                            </div>
+                            <div className="mt-1 text-[12px] text-[#6b7690]">
+                              <span translate="no">/{c.slug}</span> •{' '}
+                              {c.category} •{' '}
+                              <a
+                                href={c.eitaa_channel_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="underline"
+                              >
+                                مشاهده کانال
+                              </a>
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 gap-2">
+                            <button
+                              type="button"
+                              disabled={busyKey === key}
+                              onClick={() =>
+                                void handleVerifyCreator(c.id, 'verified')
+                              }
+                              className={`inline-flex h-[40px] items-center gap-1.5 rounded-[12px] bg-[#1e9e6a] px-3.5 text-[12px] font-extrabold text-white ${FOCUS_RING}`}
+                            >
+                              <CheckCircle2
+                                className="h-4 w-4"
+                                aria-hidden="true"
+                              />
+                              <span>تأیید هویت</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyKey === key}
+                              onClick={() =>
+                                void handleVerifyCreator(c.id, 'rejected')
+                              }
+                              className={`inline-flex h-[40px] items-center gap-1.5 rounded-[12px] border border-[#d64545]/30 bg-[#d64545]/10 px-3.5 text-[12px] font-extrabold text-[#d64545] ${FOCUS_RING}`}
+                            >
+                              <XCircle
+                                className="h-4 w-4"
+                                aria-hidden="true"
+                              />
+                              <span>رد</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                )}
+              </div>
+            </section>
+
+            {/* 3. User Violation Reports Queue */}
+            <section className="arj-card overflow-hidden">
+              <div className="border-b border-[#e5e9f1] px-4 py-3">
+                <h2 className="flex items-center gap-2 text-[14px] font-black text-[#0f2449]">
+                  <Flag
+                    className="h-4 w-4 text-[#d64545]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    گزارش‌های تخلف کاربران (
+                    {toPersianDigits(overview.reports.length)})
+                  </span>
+                </h2>
+              </div>
+              <div className="divide-y divide-[#eef1f7]">
+                {overview.reports.length === 0 ? (
+                  <p className="p-5 text-center text-[13px] text-[#6b7690]">
+                    گزارش تخلفی ثبت نشده است.
+                  </p>
+                ) : (
+                  overview.reports.map((rep) => {
+                    const key = `report:${rep.id}`;
+                    return (
+                      <div
+                        key={rep.id}
+                        className="flex flex-col gap-2.5 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded-lg bg-[#d64545]/12 px-2 py-0.5 text-[11px] font-extrabold text-[#d64545]">
+                              {REPORT_REASON_LABELS[rep.reason] || rep.reason}
+                            </span>
+                            <span className="rounded-lg bg-[#eef1f7] px-2 py-0.5 text-[11px] font-bold text-[#6b7690]">
+                              {rep.target_type === 'post' ? 'مطلب' : 'سازنده'}
+                            </span>
+                            <span
+                              className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${
+                                rep.status === 'open'
+                                  ? 'bg-[#fff4d9] text-[#8a5a00]'
+                                  : rep.status === 'reviewed'
+                                    ? 'bg-[#1e9e6a]/12 text-[#1e9e6a]'
+                                    : 'bg-[#eef1f7] text-[#6b7690]'
+                              }`}
+                            >
+                              {rep.status === 'open'
+                                ? 'باز'
+                                : rep.status === 'reviewed'
+                                  ? 'رسیدگی‌شده'
+                                  : 'ردشده'}
+                            </span>
+                          </div>
+                          {rep.details && (
+                            <p className="text-[12.5px] text-[#0f2449]">
+                              {rep.details}
+                            </p>
+                          )}
+                          <div className="text-[11px] tabular-nums text-[#6b7690]">
+                            شناسه هدف:{' '}
+                            <span dir="ltr" className="font-mono">
+                              {rep.target_id}
+                            </span>{' '}
+                            • {formatDateTimeFa(rep.created_at)}
+                          </div>
+                        </div>
+
+                        {rep.status === 'open' && (
+                          <div className="flex shrink-0 gap-2">
+                            <button
+                              type="button"
+                              disabled={busyKey === key}
+                              onClick={() =>
+                                void handleUpdateReport(rep.id, 'reviewed')
+                              }
+                              className={`inline-flex h-[40px] items-center gap-1.5 rounded-[12px] bg-[#1e9e6a] px-3 text-[12px] font-extrabold text-white ${FOCUS_RING}`}
+                            >
+                              <span>بررسی شد</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyKey === key}
+                              onClick={() =>
+                                void handleUpdateReport(rep.id, 'dismissed')
+                              }
+                              className={`arj-btn-secondary h-[40px] px-3 text-[12px] ${FOCUS_RING}`}
+                            >
+                              رد گزارش
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+
         {/* CREATORS TAB */}
         {tab === 'creators' && overview && (
           <section className="arj-enter space-y-3">
@@ -949,6 +1447,21 @@ export default function SuperAdminPage() {
                           <span className="shrink-0 rounded-lg bg-[#eef1f7] px-2 py-0.5 text-[11px] font-bold text-[#6b7690]">
                             {c.category}
                           </span>
+                          <span
+                            className={`shrink-0 rounded-lg px-2 py-0.5 text-[11px] font-bold ${
+                              c.verification_status === 'verified'
+                                ? 'bg-[#1e9e6a]/12 text-[#1e9e6a]'
+                                : c.verification_status === 'rejected'
+                                  ? 'bg-[#d64545]/12 text-[#d64545]'
+                                  : 'bg-[#fff4d9] text-[#8a5a00]'
+                            }`}
+                          >
+                            {c.verification_status === 'verified'
+                              ? 'احرازشده'
+                              : c.verification_status === 'rejected'
+                                ? 'ردشده'
+                                : 'در انتظار احراز'}
+                          </span>
                         </div>
                         <div className="mt-1 truncate text-[12px] tabular-nums text-[#6b7690]">
                           <span translate="no">/{c.slug}</span> •{' '}
@@ -956,7 +1469,23 @@ export default function SuperAdminPage() {
                           {toPersianDigits(c.active_subs_count)} حامی فعال
                         </div>
                       </div>
-                      <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:items-center">
+                      <div className="flex flex-wrap gap-2 sm:shrink-0 sm:items-center">
+                        {c.verification_status !== 'verified' && (
+                          <button
+                            type="button"
+                            disabled={busyKey === `verify:${c.id}`}
+                            onClick={() =>
+                              void handleVerifyCreator(c.id, 'verified')
+                            }
+                            className={`inline-flex h-[44px] touch-manipulation items-center justify-center gap-1.5 rounded-[14px] bg-[#1e9e6a] px-3 text-[12px] font-bold text-white transition-opacity hover:opacity-90 ${FOCUS_RING}`}
+                          >
+                            <CheckCircle2
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                            <span>تأیید</span>
+                          </button>
+                        )}
                         <Link
                           href={`/c/${c.slug}`}
                           target="_blank"
@@ -1029,8 +1558,25 @@ export default function SuperAdminPage() {
                       className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="break-words font-black text-[#0f2449]">
-                          {p.title}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="break-words font-black text-[#0f2449]">
+                            {p.title}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded-lg px-2 py-0.5 text-[11px] font-bold ${
+                              p.moderation_status === 'approved'
+                                ? 'bg-[#1e9e6a]/12 text-[#1e9e6a]'
+                                : p.moderation_status === 'rejected'
+                                  ? 'bg-[#d64545]/12 text-[#d64545]'
+                                  : 'bg-[#fff4d9] text-[#8a5a00]'
+                            }`}
+                          >
+                            {p.moderation_status === 'approved'
+                              ? 'تأییدشده'
+                              : p.moderation_status === 'rejected'
+                                ? 'ردشده'
+                                : 'در انتظار نظارت'}
+                          </span>
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] tabular-nums text-[#6b7690]">
                           <span>{p.creator_title}</span>
@@ -1048,7 +1594,23 @@ export default function SuperAdminPage() {
                           <span>{toPersianDigits(p.likes_count)} پسند</span>
                         </div>
                       </div>
-                      <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:items-center">
+                      <div className="flex flex-wrap gap-2 sm:shrink-0 sm:items-center">
+                        {p.moderation_status !== 'approved' && (
+                          <button
+                            type="button"
+                            disabled={busyKey === `modpost:${p.id}`}
+                            onClick={() =>
+                              void handleModeratePost(p.id, 'approved')
+                            }
+                            className={`inline-flex h-[44px] touch-manipulation items-center justify-center gap-1.5 rounded-[14px] bg-[#1e9e6a] px-3 text-[12px] font-bold text-white transition-opacity hover:opacity-90 ${FOCUS_RING}`}
+                          >
+                            <CheckCircle2
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                            <span>تأیید</span>
+                          </button>
+                        )}
                         <Link
                           href={`/p/${p.id}`}
                           target="_blank"

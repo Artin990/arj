@@ -99,13 +99,13 @@ const BENTO_TILES: BentoItem[] = [
     badge: 'محبوب',
   },
   {
-    id: 'shop',
-    href: '/category/shop',
-    label: 'فروشگاهی',
+    id: 'studio',
+    href: '/studio',
+    label: 'لینک کانال',
     colSpan: 2,
     rowSpan: 1,
     gold: true,
-    badge: 'ویژه',
+    badge: 'سازندگان',
   },
   {
     id: 'article',
@@ -135,7 +135,7 @@ const BENTO_TILES: BentoItem[] = [
     colSpan: 2,
     rowSpan: 2,
     big: true,
-    badge: 'VIP',
+    badge: 'ویژه',
   },
   {
     id: 'subs',

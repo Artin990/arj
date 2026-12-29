@@ -15,17 +15,18 @@ export async function sendEitaaMessage(
   }
 
   const baseUrl = (
-    process.env.EITAA_API_BASE_URL || 'https://api.eitaa.com'
+    process.env.EITAA_API_BASE_URL || 'https://eitaayar.ir/api/app'
   ).replace(/\/$/, '');
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);
 
   try {
-    const res = await fetch(`${baseUrl}/bot${token}/sendMessage`, {
+    const res = await fetch(`${baseUrl}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        token,
         chat_id: eitaaUserId,
         text,
       }),

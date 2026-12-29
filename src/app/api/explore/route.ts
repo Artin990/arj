@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
           [user.id]
         ),
         query(
-          `SELECT id, slug, title, bio, category, eitaa_channel_url, avatar_url, created_at
+          `SELECT id, slug, title, bio, category, eitaa_channel_url, avatar_url, verification_status, created_at
            FROM creators
            WHERE owner_user_id = $1
            LIMIT 1`,
@@ -49,8 +49,10 @@ export async function GET(request: NextRequest) {
            FROM posts p
            JOIN creators c ON c.id = p.creator_id
            LEFT JOIN tiers mt ON mt.id = p.min_tier_id
+           WHERE p.moderation_status = 'approved' OR c.owner_user_id = $1
            ORDER BY p.created_at DESC
-           LIMIT 12`
+           LIMIT 12`,
+          [user.id]
         ),
         query<{ post_id: string }>(
           `SELECT post_id FROM post_unlocks WHERE user_id = $1`,

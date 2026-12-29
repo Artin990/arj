@@ -3,6 +3,8 @@ import path from 'path';
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
+import { query } from '@/lib/db';
+import { signMediaUrl } from '@/lib/media-token';
 import {
   getExtensionFromName,
   isAllowedAttachmentExtension,
@@ -113,6 +115,26 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Per-user storage quota enforcement (prevents disk exhaustion)
+    const userQuotaMb = Number(process.env.MAX_USER_UPLOAD_QUOTA_MB || 200);
+    const userQuotaBytes = userQuotaMb * 1024 * 1024;
+    const quotaRes = await query<{ total_bytes: string }>(
+      `SELECT COALESCE(SUM(size_bytes), 0)::text AS total_bytes
+       FROM uploaded_files
+       WHERE user_id = $1`,
+      [auth.user.id]
+    );
+    const usedBytes = Number(quotaRes.rows[0]?.total_bytes || 0);
+    if (usedBytes + file.size > userQuotaBytes) {
+      return NextResponse.json(
+        {
+          code: 'STORAGE_QUOTA_EXCEEDED',
+          error: `سقف فضای بارگذاری شما (${userQuotaMb} مگابایت) تکمیل شده است.`,
+        },
+        { status: 413 }
+      );
+    }
+
     const buffer = Buffer.from(await file.arrayBuffer());
 
     // Security: verify actual magic bytes against extension (prevents renamed exe/apk/svg/html)
@@ -158,8 +180,16 @@ export async function POST(request: NextRequest) {
 
     await fs.writeFile(targetPath, buffer);
 
+    await query(
+      `INSERT INTO uploaded_files (user_id, filename, kind, size_bytes)
+       VALUES ($1, $2, $3, $4)`,
+      [auth.user.id, safeFileName, kind, buffer.length]
+    );
+
+    const rawUrl = `/uploads/${safeFileName}`;
     return NextResponse.json({
-      url: `/uploads/${safeFileName}`,
+      url: rawUrl,
+      previewUrl: signMediaUrl(rawUrl, auth.user.id),
       fileName: sanitizeOriginalName(file.name),
       kind,
     });

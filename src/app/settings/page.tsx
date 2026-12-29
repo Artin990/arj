@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowRight, Bell, RotateCcw, Shield } from 'lucide-react';
+import { ArrowRight, Bell, RotateCcw, Shield, Trash2 } from 'lucide-react';
 import { useAppContext } from '@/components/AppShell';
 import {
+  safeClose,
   safeHaptic,
   safeHideMainButton,
   safeSetBackButton,
@@ -24,13 +25,14 @@ interface SubRow {
 
 export default function SettingsPage() {
   const router = useRouter();
-  const { user, setUser, authStatus, apiFetch, getCached } = useAppContext();
+  const { user, setUser, authStatus, isDemo, apiFetch, getCached } = useAppContext();
 
   const cachedSubs = getCached<{ mySubscriptions: SubRow[] }>('/api/explore')
     ?.mySubscriptions;
   const [subs, setSubs] = useState<SubRow[]>(cachedSubs || []);
   const [savingNotif, setSavingNotif] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   useEffect(() => {
     safeHideMainButton();
@@ -103,6 +105,30 @@ export default function SettingsPage() {
     }
   };
 
+  const handleDeleteAccount = async () => {
+    if (deletingAccount) return;
+    const confirmed = await safeShowConfirm(
+      'حساب کاربری، اشتراک‌ها، سفارش‌ها و صفحه سازنده شما به‌طور کامل و برگشت‌ناپذیر حذف خواهد شد. آیا مطمئن هستید؟'
+    );
+    if (!confirmed) return;
+
+    setDeletingAccount(true);
+    const res = await apiFetch<{ ok: boolean }>('/api/me/account', {
+      method: 'DELETE',
+    });
+    setDeletingAccount(false);
+
+    if (res.ok) {
+      safeHaptic('success');
+      await safeShowAlert('حساب کاربری و داده‌های شما با موفقیت حذف شد.');
+      safeClose();
+      router.push('/');
+    } else {
+      safeHaptic('error');
+      void safeShowAlert(res.error || 'خطا در حذف حساب کاربری.');
+    }
+  };
+
   const displayName =
     [user?.first_name, user?.last_name].filter(Boolean).join(' ') || 'کاربر ارج';
 
@@ -146,8 +172,8 @@ export default function SettingsPage() {
         <div className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-[14px] bg-[#fff4d9] text-[#0f2449]">
           <Bell aria-hidden="true" className="h-5 w-5" />
         </div>
-        <b className="flex-1 text-[14px] font-extrabold text-[#0f2449]">
-          دریافت اعلان‌های ایتایی
+        <b className="flex-1 text-[14px] font-extrabold text-[var(--arj-navy)]">
+          دریافت اعلان مطالب جدید
         </b>
         <button
           type="button"
@@ -224,16 +250,32 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      {/* Outlined Red Demo Reset Button */}
+      {/* Outlined Red Demo Reset Button — strictly visible in Demo mode only */}
+      {isDemo && (
+        <button
+          type="button"
+          disabled={resetting}
+          onClick={() => void handleDemoReset()}
+          className="arj-touch inline-flex w-full items-center justify-center gap-2 rounded-[14px] bg-[var(--arj-card-bg)] text-[14px] font-extrabold text-[#d64545] shadow-[inset_0_0_0_1.5px_var(--arj-line)] transition-colors hover:bg-[#fce9e9]/40 active:scale-[0.98]"
+          style={{ minHeight: '50px' }}
+        >
+          <RotateCcw aria-hidden="true" className="h-4 w-4" />
+          <span>{resetting ? 'در حال بازنشانی…' : 'بازنشانی داده‌های دمو'}</span>
+        </button>
+      )}
+
+      {/* Delete Account & Data (Clause 6 Privacy Compliance) */}
       <button
         type="button"
-        disabled={resetting}
-        onClick={() => void handleDemoReset()}
-        className="arj-touch inline-flex w-full items-center justify-center gap-2 rounded-[14px] bg-white text-[14px] font-extrabold text-[#d64545] shadow-[inset_0_0_0_1.5px_#e5e9f1] transition-colors hover:bg-[#fce9e9]/40 active:scale-[0.98]"
+        disabled={deletingAccount || !user}
+        onClick={() => void handleDeleteAccount()}
+        className="arj-touch inline-flex w-full items-center justify-center gap-2 rounded-[14px] bg-[var(--arj-card-bg)] text-[14px] font-extrabold text-[#d64545] shadow-[inset_0_0_0_1.5px_var(--arj-line)] transition-colors hover:bg-[#fce9e9]/40 active:scale-[0.98]"
         style={{ minHeight: '50px' }}
       >
-        <RotateCcw aria-hidden="true" className="h-4 w-4" />
-        <span>{resetting ? 'در حال بازنشانی…' : 'بازنشانی داده‌های دمو'}</span>
+        <Trash2 aria-hidden="true" className="h-4 w-4" />
+        <span>
+          {deletingAccount ? 'در حال حذف حساب…' : 'حذف حساب کاربری و داده‌ها'}
+        </span>
       </button>
     </main>
   );

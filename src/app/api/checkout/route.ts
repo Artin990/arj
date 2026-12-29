@@ -40,9 +40,14 @@ export async function POST(request: NextRequest) {
   const { user } = auth;
 
   try {
-    // 1. Load creator
-    const creatorRes = await query<{ id: string; slug: string; title: string }>(
-      `SELECT id, slug, title FROM creators WHERE id = $1 LIMIT 1`,
+    // 1. Load creator (including verification_status for Clause 14 KYC compliance)
+    const creatorRes = await query<{
+      id: string;
+      slug: string;
+      title: string;
+      verification_status: 'pending' | 'verified' | 'rejected';
+    }>(
+      `SELECT id, slug, title, verification_status FROM creators WHERE id = $1 LIMIT 1`,
       [creatorId]
     );
     if (creatorRes.rowCount === 0) {
@@ -52,6 +57,16 @@ export async function POST(request: NextRequest) {
       );
     }
     const creator = creatorRes.rows[0];
+    if (creator.verification_status !== 'verified') {
+      return NextResponse.json(
+        {
+          code: 'CREATOR_NOT_VERIFIED',
+          error:
+            'این سازنده هنوز احراز هویت فروشندگی را تکمیل نکرده است و امکان ثبت سفارش مالی برای آن فعال نیست.',
+        },
+        { status: 403 }
+      );
+    }
 
     // 2. Resolve target and gross amount
     let grossAmount = 0;
@@ -178,13 +193,24 @@ export async function POST(request: NextRequest) {
 
     // 4. Immediate activation when netAmount === 0 (e.g., REVIEW100)
     if (netAmount === 0) {
-      const order = await withTransaction(async (client) => {
-        if (appliedCouponId) {
-          await client.query(
-            `UPDATE coupons SET used_count = used_count + 1 WHERE id = $1`,
-            [appliedCouponId]
-          );
-        }
+      let order;
+      try {
+        order = await withTransaction(async (client) => {
+          if (appliedCouponId) {
+            const couponInc = await client.query(
+              `UPDATE coupons
+               SET used_count = used_count + 1
+               WHERE id = $1
+                 AND is_active = true
+                 AND (expires_at IS NULL OR expires_at > now())
+                 AND used_count < max_uses
+               RETURNING id`,
+              [appliedCouponId]
+            );
+            if (couponInc.rowCount === 0) {
+              throw new Error('COUPON_EXHAUSTED');
+            }
+          }
 
         const orderRes = await client.query(
           `INSERT INTO orders
@@ -228,6 +254,15 @@ export async function POST(request: NextRequest) {
 
         return createdOrder;
       });
+      } catch (txErr) {
+        if (txErr instanceof Error && txErr.message === 'COUPON_EXHAUSTED') {
+          return NextResponse.json(
+            { code: 'INVALID_COUPON', error: 'ظرفیت استفاده از این کد تخفیف تکمیل شده است.' },
+            { status: 400 }
+          );
+        }
+        throw txErr;
+      }
 
       void logAnalyticsEvent(user.id, 'checkout_paid', {
         orderId: order.id,
@@ -277,7 +312,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 6. Live gateway mode: create pending order and return invoiceUrl for Step 2 synchronous openLink
+    // 6. Live gateway mode: require configured external gateway URL (no broken self-redirect)
+    const gatewayBaseUrl = process.env.PAYMENT_GATEWAY_BASE_URL?.trim();
+    if (!gatewayBaseUrl) {
+      return NextResponse.json(
+        {
+          code: 'GATEWAY_NOT_CONFIGURED',
+          error: 'درگاه پرداخت بانکی هنوز پیکربندی نشده است.',
+        },
+        { status: 503 }
+      );
+    }
+
     const pendingRes = await query<{ id: string }>(
       `INSERT INTO orders
         (user_id, creator_id, target_type, target_id, gross_amount_toman, discount_amount_toman, net_amount_toman, coupon_code, status)
@@ -296,11 +342,7 @@ export async function POST(request: NextRequest) {
     );
 
     const orderId = pendingRes.rows[0].id;
-    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://app.arj.ir').replace(
-      /\/$/,
-      ''
-    );
-    const invoiceUrl = `${appUrl}/checkout?orderId=${encodeURIComponent(orderId)}&pay=1`;
+    const invoiceUrl = `${gatewayBaseUrl.replace(/\/$/, '')}/pay?orderId=${encodeURIComponent(orderId)}`;
 
     void logAnalyticsEvent(user.id, 'checkout_pending', {
       orderId,

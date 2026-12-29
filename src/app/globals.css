@@ -1,47 +1,7 @@
 @import "tailwindcss";
 
-@font-face {
-  font-family: "RaviFaNum";
-  src: url("/fonts/RaviFaNum-Regular.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "RaviFaNum";
-  src: url("/fonts/RaviFaNum-Medium.woff2") format("woff2");
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "RaviFaNum";
-  src: url("/fonts/RaviFaNum-SemiBold.woff2") format("woff2");
-  font-weight: 600;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "RaviFaNum";
-  src: url("/fonts/RaviFaNum-Bold.woff2") format("woff2");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "RaviFaNum";
-  src: url("/fonts/RaviFaNum-Black.woff2") format("woff2");
-  font-weight: 800 950;
-  font-style: normal;
-  font-display: swap;
-}
-
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   --tg-theme-bg-color: #ffffff;
   --tg-theme-secondary-bg-color: #f4f6fa;
   --tg-theme-text-color: #0f2449;
@@ -49,22 +9,26 @@
   --tg-theme-link-color: #1c3a6e;
   --tg-theme-button-color: #0f2449;
   --tg-theme-button-text-color: #ffffff;
+  --tg-theme-header-bg-color: #ffffff;
+  --tg-theme-section-bg-color: #ffffff;
+  --tg-theme-destructive-text-color: #d64545;
 
-  /* Exact ARJ design system palette */
-  --arj-navy: #0f2449;
-  --arj-navy-2: #1c3a6e;
+  /* ARJ design system palette bound to Eitaa/Telegram theme variables */
+  --arj-navy: var(--tg-theme-text-color, #0f2449);
+  --arj-navy-2: var(--tg-theme-link-color, #1c3a6e);
   --arj-navy-3: #2b4f8c;
   --arj-gold: #f9c34f;
   --arj-gold-2: #f2ae2e;
   --arj-gold-soft: #fff4d9;
-  --arj-bg: #ffffff;
-  --arj-surf: #f4f6fa;
+  --arj-bg: var(--tg-theme-bg-color, #ffffff);
+  --arj-card-bg: var(--tg-theme-section-bg-color, var(--tg-theme-bg-color, #ffffff));
+  --arj-surf: var(--tg-theme-secondary-bg-color, #f4f6fa);
   --arj-surf-2: #eef1f7;
   --arj-line: #e5e9f1;
-  --arj-muted: #6b7690;
+  --arj-muted: var(--tg-theme-hint-color, #6b7690);
   --arj-faint: #a3abbf;
   --arj-green: #1e9e6a;
-  --arj-red: #d64545;
+  --arj-red: var(--tg-theme-destructive-text-color, #d64545);
 
   --arj-border-color: #e5e9f1;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -72,6 +36,47 @@
   --arj-viewport-stable-height: 100dvh;
   --arj-safe-top: 0px;
   --arj-safe-bottom: 0px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --tg-theme-bg-color: #0d1626;
+  --tg-theme-secondary-bg-color: #162238;
+  --tg-theme-text-color: #f1f5fb;
+  --tg-theme-hint-color: #9ba9c4;
+  --tg-theme-link-color: #f9c34f;
+  --tg-theme-button-color: #f9c34f;
+  --tg-theme-button-text-color: #0f2449;
+  --tg-theme-header-bg-color: #0d1626;
+  --tg-theme-section-bg-color: #131f33;
+  --tg-theme-destructive-text-color: #f06a6a;
+
+  --arj-navy: var(--tg-theme-text-color, #f1f5fb);
+  --arj-navy-2: var(--tg-theme-link-color, #f9c34f);
+  --arj-bg: var(--tg-theme-bg-color, #0d1626);
+  --arj-card-bg: var(--tg-theme-section-bg-color, #131f33);
+  --arj-surf: var(--tg-theme-secondary-bg-color, #162238);
+  --arj-surf-2: #1e2d48;
+  --arj-line: #243554;
+  --arj-muted: var(--tg-theme-hint-color, #9ba9c4);
+  --arj-faint: #6c7c9c;
+  --arj-gold-soft: rgba(249, 195, 79, 0.14);
+  --arj-border-color: #243554;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --arj-bg: var(--tg-theme-bg-color, #0d1626);
+    --arj-card-bg: var(--tg-theme-section-bg-color, #131f33);
+    --arj-surf: var(--tg-theme-secondary-bg-color, #162238);
+    --arj-surf-2: #1e2d48;
+    --arj-line: #243554;
+    --arj-navy: var(--tg-theme-text-color, #f1f5fb);
+    --arj-muted: var(--tg-theme-hint-color, #9ba9c4);
+    --arj-gold-soft: rgba(249, 195, 79, 0.14);
+    --arj-border-color: #243554;
+  }
 }
 
 * {
@@ -83,7 +88,7 @@ html,
 body {
   margin: 0;
   padding: 0;
-  font-family: "RaviFaNum", "Vazirmatn", system-ui, -apple-system, sans-serif;
+  font-family: "Vazirmatn", system-ui, -apple-system, sans-serif;
   background-color: var(--arj-bg);
   color: var(--arj-navy);
   min-height: var(--arj-viewport-stable-height);
@@ -147,17 +152,17 @@ textarea {
 
 /* Exact ARJ design primitives */
 .arj-card {
-  background: #ffffff;
+  background: var(--arj-card-bg);
   border-radius: 22px;
-  box-shadow: 0 4px 18px rgba(15, 36, 73, 0.06), inset 0 0 0 1px #eef1f7;
+  box-shadow: 0 4px 18px rgba(15, 36, 73, 0.06), inset 0 0 0 1px var(--arj-line);
   transition: transform 180ms var(--ease-out), box-shadow 200ms var(--ease-out);
 }
 
 .arj-pcard {
-  background: #ffffff;
+  background: var(--arj-card-bg);
   border-radius: 22px;
   padding: 8px 8px 12px;
-  box-shadow: 0 6px 22px rgba(15, 36, 73, 0.07), inset 0 0 0 1px #eef1f7;
+  box-shadow: 0 6px 22px rgba(15, 36, 73, 0.07), inset 0 0 0 1px var(--arj-line);
   transition: transform 180ms var(--ease-out), box-shadow 200ms var(--ease-out);
 }
 
@@ -172,13 +177,13 @@ textarea {
   gap: 12px;
   padding: 12px;
   border-radius: 20px;
-  background: #ffffff;
-  box-shadow: inset 0 0 0 1.5px #eef1f7;
+  background: var(--arj-card-bg);
+  box-shadow: inset 0 0 0 1.5px var(--arj-line);
   transition: transform 160ms var(--ease-out), box-shadow 180ms var(--ease-out);
 }
 
 .arj-crow:hover {
-  box-shadow: 0 6px 18px rgba(15, 36, 73, 0.06), inset 0 0 0 1.5px #e5e9f1;
+  box-shadow: 0 6px 18px rgba(15, 36, 73, 0.06), inset 0 0 0 1.5px var(--arj-line);
 }
 
 .arj-crow:active {
@@ -236,7 +241,7 @@ textarea {
   font-size: 13px;
   font-weight: 700;
   box-shadow: inset 0 0 0 1.5px var(--arj-line);
-  background: #ffffff;
+  background: var(--arj-card-bg);
   color: var(--arj-navy);
   white-space: nowrap;
   cursor: pointer;
@@ -244,8 +249,8 @@ textarea {
 }
 
 .arj-chip-active {
-  background: var(--arj-navy);
-  color: #ffffff;
+  background: var(--tg-theme-button-color, #0f2449);
+  color: var(--tg-theme-button-text-color, #ffffff);
   box-shadow: none;
 }
 
@@ -274,7 +279,7 @@ textarea {
 }
 
 .arj-seg-it-active {
-  background: #ffffff;
+  background: var(--arj-card-bg);
   color: var(--arj-navy);
   font-weight: 800;
   box-shadow: 0 2px 8px rgba(15, 36, 73, 0.08);
@@ -292,7 +297,7 @@ textarea {
 }
 
 .arj-input:focus {
-  background: #ffffff;
+  background: var(--arj-card-bg);
   border-color: var(--arj-navy);
 }
 
@@ -301,8 +306,8 @@ textarea {
 }
 
 .arj-btn-primary {
-  background: var(--arj-navy);
-  color: #ffffff;
+  background: var(--tg-theme-button-color, #0f2449);
+  color: var(--tg-theme-button-text-color, #ffffff);
   min-height: 44px;
   min-width: 44px;
   border-radius: 14px;

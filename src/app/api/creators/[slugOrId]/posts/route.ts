@@ -66,7 +66,16 @@ export async function POST(
   }
 
   // Deep content safety check (obscene/adult, illegal, gambling, forbidden categories, XSS/malicious links, spam)
-  const combinedText = `${data.title}\n${data.teaserMd}\n${data.bodyMd}\n${data.attachmentName || ''}`;
+  const combinedText = [
+    data.title,
+    data.teaserMd,
+    data.bodyMd,
+    data.attachmentName || '',
+    data.coverImageUrl || '',
+    data.videoUrl || '',
+    data.attachmentUrl || '',
+    ...(data.mediaImages || []),
+  ].join('\n');
   const safety = evaluateContentSafety(combinedText);
   if (!safety.allowed) {
     await logModerationEvent({
@@ -143,8 +152,9 @@ export async function POST(
       id: string;
       owner_user_id: string;
       title: string;
+      verification_status: 'pending' | 'verified' | 'rejected';
     }>(
-      `SELECT id, owner_user_id, title FROM creators WHERE id::text = $1 OR slug = $1 LIMIT 1`,
+      `SELECT id, owner_user_id, title, verification_status FROM creators WHERE id::text = $1 OR slug = $1 LIMIT 1`,
       [slugOrId]
     );
 
@@ -159,6 +169,21 @@ export async function POST(
     if (creator.owner_user_id !== auth.user.id) {
       return NextResponse.json(
         { code: 'FORBIDDEN', error: 'دسترسی غیرمجاز.' },
+        { status: 403 }
+      );
+    }
+
+    // Clause 14 Seller Verification (KYC): unverified creators may only publish free non-shop content
+    if (
+      creator.verification_status !== 'verified' &&
+      (data.accessType !== 'free' || data.contentCategory === 'shop')
+    ) {
+      return NextResponse.json(
+        {
+          code: 'CREATOR_VERIFICATION_REQUIRED',
+          error:
+            'انتشار مطالب پولی یا فروشگاهی نیازمند تکمیل احراز هویت فروشنده و تأیید مدیریت است. تا زمان تأیید می‌توانید مطالب رایگان منتشر کنید.',
+        },
         { status: 403 }
       );
     }
@@ -186,16 +211,25 @@ export async function POST(
       );
     }
 
+    const hasMediaForHumanReview = Boolean(
+      data.coverImageUrl ||
+        (data.mediaImages && data.mediaImages.length > 0) ||
+        data.videoUrl ||
+        data.attachmentUrl
+    );
+    const moderationStatus = hasMediaForHumanReview ? 'pending_review' : 'approved';
+
     const postRes = await query(
       `INSERT INTO posts
-        (creator_id, access_type, content_category, cover_image_url, media_images, video_url, min_tier_id, single_price_toman, title, teaser_md, body_md, attachment_url, attachment_name, is_screen_protected)
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-       RETURNING id, creator_id, access_type, content_category, cover_image_url, min_tier_id, single_price_toman::bigint AS single_price_toman,
+        (creator_id, access_type, content_category, moderation_status, cover_image_url, media_images, video_url, min_tier_id, single_price_toman, title, teaser_md, body_md, attachment_url, attachment_name, is_screen_protected)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+       RETURNING id, creator_id, access_type, content_category, moderation_status, cover_image_url, min_tier_id, single_price_toman::bigint AS single_price_toman,
                  title, teaser_md, is_screen_protected, likes_count, created_at`,
       [
         creator.id,
         data.accessType,
         data.contentCategory,
+        moderationStatus,
         data.coverImageUrl || null,
         JSON.stringify(data.mediaImages || []),
         data.videoUrl || null,
@@ -213,32 +247,36 @@ export async function POST(
     const post = postRes.rows[0];
     const channelLink = buildChannelPostLink(post.id, 'باز کردن محتوای ویژه');
 
-    // Query eligible active supporters who enabled notifications
-    const supportersRes = await query<{ eitaa_user_id: string }>(
-      `SELECT DISTINCT u.eitaa_user_id::bigint AS eitaa_user_id
-       FROM subscriptions s
-       JOIN users u ON u.id = s.user_id
-       WHERE s.creator_id = $1
-         AND s.status = 'active'
-         AND s.expires_at > now()
-         AND u.notifications_enabled = true
-         AND u.allows_write_to_pm = true`,
-      [creator.id]
-    );
+    // Only notify supporters immediately when post is approved (media posts wait for human admin review)
+    let notificationStatus: 'sent' | 'partial' | 'quota_exceeded' = 'sent';
+    if (moderationStatus === 'approved') {
+      const supportersRes = await query<{ eitaa_user_id: string }>(
+        `SELECT DISTINCT u.eitaa_user_id::bigint AS eitaa_user_id
+         FROM subscriptions s
+         JOIN users u ON u.id = s.user_id
+         WHERE s.creator_id = $1
+           AND s.status = 'active'
+           AND s.expires_at > now()
+           AND u.notifications_enabled = true
+           AND u.allows_write_to_pm = true`,
+        [creator.id]
+      );
 
-    const supporterIds = supportersRes.rows.map((r) => Number(r.eitaa_user_id));
+      const supporterIds = supportersRes.rows.map((r) => Number(r.eitaa_user_id));
 
-    const notificationStatus = await notifySupportersOfNewPost({
-      creatorTitle: creator.title,
-      postTitle: data.title,
-      channelLink,
-      supporterEitaaIds: supporterIds,
-    });
+      notificationStatus = await notifySupportersOfNewPost({
+        creatorTitle: creator.title,
+        postTitle: data.title,
+        channelLink,
+        supporterEitaaIds: supporterIds,
+      });
+    }
 
     void logAnalyticsEvent(auth.user.id, 'post_published', {
       postId: post.id,
       creatorId: creator.id,
       accessType: data.accessType,
+      moderationStatus,
       notificationStatus,
     });
 
@@ -250,6 +288,7 @@ export async function POST(
             post.single_price_toman != null ? Number(post.single_price_toman) : null,
         },
         channelLink,
+        moderation_status: moderationStatus,
         notification_status: notificationStatus,
       },
       { status: 201 }

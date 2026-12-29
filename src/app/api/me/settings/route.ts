@@ -27,17 +27,28 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
+  const { notifications_enabled, accept_consent } = parsed.data;
+
   try {
-    const res = await query<{ notifications_enabled: boolean }>(
+    const res = await query<{
+      notifications_enabled: boolean;
+      consent_accepted_at: string | null;
+    }>(
       `UPDATE users
-       SET notifications_enabled = $1
-       WHERE id = $2
-       RETURNING notifications_enabled`,
-      [parsed.data.notifications_enabled, auth.user.id]
+       SET notifications_enabled = COALESCE($1, notifications_enabled),
+           consent_accepted_at = CASE WHEN $2 = true THEN COALESCE(consent_accepted_at, now()) ELSE consent_accepted_at END
+       WHERE id = $3
+       RETURNING notifications_enabled, consent_accepted_at`,
+      [
+        notifications_enabled ?? null,
+        Boolean(accept_consent),
+        auth.user.id,
+      ]
     );
 
     return NextResponse.json({
       notifications_enabled: Boolean(res.rows[0]?.notifications_enabled),
+      consent_accepted_at: res.rows[0]?.consent_accepted_at ?? null,
     });
   } catch (err) {
     console.error('[api/me/settings] PATCH error:', err);

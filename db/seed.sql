@@ -8,8 +8,8 @@ VALUES
   ('10000000-0000-4000-8000-000000000003', 900000003, 'نسترن', 'فرهادی', true, true)
 ON CONFLICT (eitaa_user_id) DO NOTHING;
 
--- 2. Seed 3 realistic creators
-INSERT INTO creators (id, owner_user_id, slug, title, bio, category, eitaa_channel_url, avatar_url, accepted_terms_at)
+-- 2. Seed 3 realistic creators (pre-verified for demo/review)
+INSERT INTO creators (id, owner_user_id, slug, title, bio, category, eitaa_channel_url, avatar_url, verification_status, accepted_terms_at)
 VALUES
   (
     '20000000-0000-4000-8000-000000000001',
@@ -20,6 +20,7 @@ VALUES
     'design',
     'https://eitaa.com/ui_design_studio_demo',
     NULL,
+    'verified',
     now()
   ),
   (
@@ -31,6 +32,7 @@ VALUES
     'history',
     'https://eitaa.com/modern_history_demo',
     NULL,
+    'verified',
     now()
   ),
   (
@@ -42,9 +44,10 @@ VALUES
     'cooking',
     'https://eitaa.com/pro_cooking_demo',
     NULL,
+    'verified',
     now()
   )
-ON CONFLICT (slug) DO NOTHING;
+ON CONFLICT (slug) DO UPDATE SET verification_status = 'verified';
 
 -- 3. Seed 2 tiers per creator (6 tiers total)
 INSERT INTO tiers (id, creator_id, title, description, price_toman, duration_days, sort_order, is_active)
@@ -87,7 +90,7 @@ VALUES
     'معماری توکن‌های رنگ برای تم روشن و تاریک بومی',
     'چگونه تمام سطوح رابط کاربری را بدون کدنویسی تکراری به متغیرهای تم متصل کنیم؟',
     E'برای سازگاری کامل با تم روشن و تاریک بومی، تعریف لایه‌ی میانی توکن‌های معنایی ضروری است.\n\n۱. پس‌زمینه اصلی را مستقیم به متغیر پس‌زمینه تم متصل کنید.\n۲. کارت‌ها و سطوح ثانویه را با متغیر پس‌زمینه ثانویه جدا کنید.\n۳. کنتراست متن اصلی و متن راهنما را در هر دو حالت بررسی کنید.\n\nدر پیوست تکمیلی این مطلب، چک‌لیست اجرایی پیاده‌سازی توکن‌ها قرار گرفته است.',
-    'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
+    '/samples/arj-sample.pdf',
     'ui-tokens-checklist.pdf',
     true,
     34
@@ -131,7 +134,7 @@ VALUES
     'اپیزود ویژه: پشت‌پرده قراردادهای اقتصادی دهه ۱۳۲۰',
     'یادداشت‌های تکمیلی و ارجاعات آرشیوی اپیزود چهاردهم مخصوص حامیان پادکست.',
     E'در اپیزود چهاردهم تنها فرصت بررسی خطوط اصلی توافق‌ها بود. در این متن ویژه، جدول زمانی مذاکرات و گزیده‌ای از مکاتبات رسمی منتشر شده است.\n\nهمچنین فهرست منابع پیشنهادی برای مطالعه عمیق‌تر در فایل پیوست قابل دریافت است.',
-    'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
+    '/samples/arj-sample.pdf',
     'episode-14-sources.pdf',
     true,
     41
@@ -175,7 +178,7 @@ VALUES
     'فرمول طلایی خمیر نان روستیک با تخمیر سرد ۲۴ ساعته',
     'نسبت دقیق آرد، هیدراتاسیون ۷۲ درصد و زمان‌بندی تا زدن خمیر.',
     E'برای رسیدن به بافت حفره‌دار و پوسته ترد در فر خانگی:\n\n- آرد نان با پروتئین ۱۲ درصد: ۵۰۰ گرم\n- آب خنک: ۳۶۰ گرم (هیدراتاسیون ۷۲ درصد)\n- نمک دریایی: ۱۰ گرم\n- مخمر فوری: ۲ گرم\n\nپس از سه مرحله تا زدن به فاصله ۳۰ دقیقه، خمیر را به مدت ۲۴ ساعت در دمای ۴ درجه استراحت دهید.',
-    'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
+    '/samples/arj-sample.pdf',
     'rustic-bread-formula.pdf',
     true,
     46

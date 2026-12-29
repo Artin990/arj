@@ -79,6 +79,12 @@ export async function POST(request: NextRequest) {
         );
         const days = tierRes.rows[0]?.duration_days || 30;
         await client.query(
+          `UPDATE subscriptions
+           SET status = 'expired'
+           WHERE user_id = $1 AND creator_id = $2 AND status = 'active'`,
+          [auth.user.id, order.creator_id]
+        );
+        await client.query(
           `INSERT INTO subscriptions (user_id, creator_id, tier_id, starts_at, expires_at, status)
            VALUES ($1, $2, $3, now(), now() + ($4 || ' days')::interval, 'active')`,
           [auth.user.id, order.creator_id, order.target_id, String(days)]

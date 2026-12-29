@@ -331,7 +331,10 @@ export const createCreatorSchema = z
     }),
   })
   .refine(
-    (data) => !containsForbiddenContent(`${data.title} ${data.bio}`),
+    (data) =>
+      !containsForbiddenContent(
+        `${data.slug} ${data.title} ${data.bio} ${data.eitaaChannelUrl}`
+      ),
     { message: 'محتوای واردشده در فهرست موضوعات غیرمجاز قرار دارد.' }
   );
 
@@ -352,18 +355,26 @@ export const updateCreatorSchema = z
       .optional(),
   })
   .refine(
-    (data) => !containsForbiddenContent(`${data.title ?? ''} ${data.bio ?? ''}`),
+    (data) =>
+      !containsForbiddenContent(
+        `${data.title ?? ''} ${data.bio ?? ''} ${data.eitaaChannelUrl ?? ''}`
+      ),
     { message: 'محتوای واردشده در فهرست موضوعات غیرمجاز قرار دارد.' }
   );
 
-export const upsertTierSchema = z.object({
-  id: z.string().uuid().optional(),
-  title: z.string().trim().min(2).max(60),
-  description: z.string().trim().max(240).optional().default(''),
-  priceToman: z.number().int().min(10000).max(50000000),
-  durationDays: z.number().int().min(7).max(365).optional().default(30),
-  sortOrder: z.number().int().min(0).max(10).optional().default(0),
-});
+export const upsertTierSchema = z
+  .object({
+    id: z.string().uuid().optional(),
+    title: z.string().trim().min(2).max(60),
+    description: z.string().trim().max(240).optional().default(''),
+    priceToman: z.number().int().min(10000).max(50000000),
+    durationDays: z.number().int().min(7).max(365).optional().default(30),
+    sortOrder: z.number().int().min(0).max(10).optional().default(0),
+  })
+  .refine(
+    (data) => !containsForbiddenContent(`${data.title} ${data.description}`),
+    { message: 'عنوان یا توضیحات سطح عضویت در فهرست موضوعات غیرمجاز قرار دارد.' }
+  );
 
 export const createPostSchema = z.object({
   title: z.string().trim().min(3).max(140),
@@ -384,6 +395,13 @@ export const createPostSchema = z.object({
   isScreenProtected: z.boolean().optional().default(true),
 });
 
-export const updateSettingsSchema = z.object({
-  notifications_enabled: z.boolean(),
-});
+export const updateSettingsSchema = z
+  .object({
+    notifications_enabled: z.boolean().optional(),
+    accept_consent: z.boolean().optional(),
+  })
+  .refine(
+    (data) =>
+      data.notifications_enabled !== undefined || data.accept_consent === true,
+    { message: 'حداقل یک فیلد برای بروزرسانی الزامی است.' }
+  );

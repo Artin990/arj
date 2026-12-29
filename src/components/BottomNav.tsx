@@ -34,14 +34,15 @@ function BottomNavInner() {
     <div
       className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pt-6"
       style={{
-        background: 'linear-gradient(transparent, rgba(255,255,255,0.96) 40%)',
+        background:
+          'linear-gradient(transparent, var(--arj-bg) 45%)',
         paddingBottom:
           'max(18px, var(--arj-safe-bottom), env(safe-area-inset-bottom))',
       }}
     >
       <nav
         aria-label="ناوبری اصلی"
-        className="pointer-events-auto mx-auto flex h-[72px] max-w-md items-center gap-1 rounded-[26px] border border-[#eef1f7] bg-white p-1.5 shadow-[0_10px_30px_rgba(15,36,73,0.12)]"
+        className="pointer-events-auto mx-auto flex h-[72px] max-w-md items-center gap-1 rounded-[26px] border border-[var(--arj-line)] bg-[var(--arj-card-bg)] p-1.5 shadow-[0_10px_30px_rgba(15,36,73,0.12)]"
       >
         {items.map((item) => {
           const Icon = item.icon;
@@ -53,8 +54,8 @@ function BottomNavInner() {
               onClick={() => safeHaptic('selection')}
               className={`flex h-full flex-1 flex-col items-center justify-center gap-0.5 rounded-[20px] text-[11.5px] transition-all duration-150 active:scale-[0.95] ${
                 item.active
-                  ? 'bg-[#eef1f7] font-extrabold text-[#0f2449]'
-                  : 'font-medium text-[#0f2449]/75 hover:bg-[#f4f6fa]'
+                  ? 'bg-[var(--arj-surf-2)] font-extrabold text-[var(--arj-navy)]'
+                  : 'font-medium text-[var(--arj-muted)] hover:bg-[var(--arj-surf)]'
               }`}
             >
               <span className="relative flex items-center justify-center">

@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { query, logAnalyticsEvent } from '@/lib/db';
@@ -14,7 +15,11 @@ const authBodySchema = z.object({
   startParam: z.string().max(128).nullable().optional(),
 });
 
-const DEMO_EITAA_USER_ID = 999000100;
+function deriveIsolatedDemoUserId(deviceId: string): number {
+  const digest = crypto.createHash('sha256').update(deviceId).digest();
+  const offset = digest.readUInt32BE(0) % 900000;
+  return 999000000 + offset;
+}
 
 export async function POST(request: NextRequest) {
   let rawBody: unknown;
@@ -44,13 +49,19 @@ export async function POST(request: NextRequest) {
   let resolvedStartParam: string | null = bodyStartParam ?? null;
   let authSource: 'eitaa' | 'demo' = 'eitaa';
 
+  let resolvedDeviceId = deviceId;
+
+  const demoAllowedOnServer =
+    process.env.NEXT_PUBLIC_ENABLE_DEMO === 'true' &&
+    (process.env.NODE_ENV !== 'production' ||
+      process.env.ALLOW_DEMO_IN_PROD === 'true');
+
   if (initData && initData.trim().length > 0) {
     const validation = validateInitData(initData);
     if (!validation.ok) {
-      const status = validation.code === 'AUTH_DATE_EXPIRED' ? 401 : 401;
       return NextResponse.json(
         { code: validation.code, error: validation.message },
-        { status }
+        { status: 401 }
       );
     }
 
@@ -59,9 +70,12 @@ export async function POST(request: NextRequest) {
     lastName = validation.user.last_name ?? null;
     allowsWriteToPm = Boolean(validation.user.allows_write_to_pm);
     resolvedStartParam = validation.startParam ?? resolvedStartParam;
-  } else if (demo && process.env.NEXT_PUBLIC_ENABLE_DEMO === 'true') {
+    if (validation.deviceId) {
+      resolvedDeviceId = validation.deviceId;
+    }
+  } else if (demo && demoAllowedOnServer) {
     authSource = 'demo';
-    eitaaUserId = DEMO_EITAA_USER_ID;
+    eitaaUserId = deriveIsolatedDemoUserId(deviceId);
     firstName = 'کاربر';
     lastName = 'آزمایشی';
     allowsWriteToPm = false;
@@ -85,8 +99,9 @@ export async function POST(request: NextRequest) {
          allows_write_to_pm = EXCLUDED.allows_write_to_pm,
          last_device_id = EXCLUDED.last_device_id
        RETURNING id, eitaa_user_id::bigint AS eitaa_user_id, first_name, last_name,
-                 allows_write_to_pm, notifications_enabled, welcomed_at, last_device_id`,
-      [eitaaUserId, firstName, lastName, allowsWriteToPm, deviceId]
+                 allows_write_to_pm, notifications_enabled, welcomed_at, last_device_id,
+                 consent_accepted_at`,
+      [eitaaUserId, firstName, lastName, allowsWriteToPm, resolvedDeviceId]
     );
 
     const userRow = upsertRes.rows[0];
@@ -98,7 +113,8 @@ export async function POST(request: NextRequest) {
     const token = signSessionToken({
       sub: user.id,
       eitaaUserId: user.eitaa_user_id,
-      deviceId,
+      deviceId: resolvedDeviceId,
+      isDemo: authSource === 'demo',
     });
 
     // Non-blocking one-time welcome message if allowed

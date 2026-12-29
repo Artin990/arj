@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Share2,
   Paperclip,
+  Flag,
 } from 'lucide-react';
 import { useAppContext } from '@/components/AppShell';
 import { WatermarkLayer } from '@/components/WatermarkLayer';
@@ -24,6 +25,8 @@ import {
   safeHideMainButton,
   safeOpenEitaaLink,
   safeSetBackButton,
+  safeShowAlert,
+  safeShowConfirm,
 } from '@/lib/eitaa';
 import {
   buildChannelPostLink,
@@ -85,6 +88,7 @@ export default function PostReaderPage() {
   const [error, setError] = useState<string | null>(null);
   const [liking, setLiking] = useState(false);
   const [liked, setLiked] = useState(Boolean(initialCached?.post.liked_by_me));
+  const [reporting, setReporting] = useState(false);
 
   const loadPost = useCallback(async () => {
     if (!cacheKey) return;
@@ -113,7 +117,13 @@ export default function PostReaderPage() {
     const backTarget = data?.post.creator_slug
       ? `/c/${data.post.creator_slug}`
       : '/';
-    const cleanup = safeSetBackButton(true, () => router.push(backTarget));
+    const cleanup = safeSetBackButton(true, () => {
+      if (typeof window !== 'undefined' && window.history.length > 1) {
+        router.back();
+      } else {
+        router.push(backTarget);
+      }
+    });
     return cleanup;
   }, [data?.post.creator_slug, router]);
 
@@ -204,6 +214,34 @@ export default function PostReaderPage() {
     safeDownloadFile(fullUrl, data.post.attachment_name || 'attachment.pdf');
   };
 
+  const handleReportPost = async () => {
+    if (!data || reporting) return;
+    const confirmed = await safeShowConfirm(
+      'آیا این مطلب ناقض قوانین محتوایی یا حق نشر است و می‌خواهید آن را برای بررسی مدیریت گزارش دهید؟'
+    );
+    if (!confirmed) return;
+
+    setReporting(true);
+    const res = await apiFetch<{ ok: boolean }>('/api/reports', {
+      method: 'POST',
+      body: JSON.stringify({
+        targetType: 'post',
+        targetId: data.post.id,
+        reason: 'forbidden_content',
+        details: `گزارش از صفحه مطلب: ${data.post.title}`,
+      }),
+    });
+    setReporting(false);
+
+    if (res.ok) {
+      safeHaptic('success');
+      void safeShowAlert('گزارش تخلف ثبت شد و توسط تیم نظارت بررسی می‌شود.');
+    } else {
+      safeHaptic('error');
+      void safeShowAlert(res.error || 'خطا در ثبت گزارش.');
+    }
+  };
+
   if (loading || authStatus === 'loading') {
     return (
       <main className="mx-auto max-w-lg space-y-4 px-4 pb-10 arj-safe-top">
@@ -261,6 +299,16 @@ export default function PostReaderPage() {
         </Link>
 
         <span className="flex-1" />
+
+        <button
+          type="button"
+          aria-label="گزارش تخلف"
+          disabled={reporting}
+          onClick={() => void handleReportPost()}
+          className="arj-iconbtn"
+        >
+          <Flag aria-hidden="true" className="h-[18px] w-[18px]" />
+        </button>
 
         <button
           type="button"

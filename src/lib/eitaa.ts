@@ -9,8 +9,13 @@ export interface EitaaThemeParams {
   button_color?: string;
   button_text_color?: string;
   header_bg_color?: string;
+  accent_text_color?: string;
   section_bg_color?: string;
+  section_header_text_color?: string;
+  section_separator_color?: string;
+  subtitle_text_color?: string;
   destructive_text_color?: string;
+  bottom_bar_bg_color?: string;
 }
 
 export interface EitaaSafeAreaInset {
@@ -86,6 +91,10 @@ export interface EitaaWebApp {
   expand?: () => void;
   close?: () => void;
   isVersionAtLeast?: (version: string) => boolean;
+
+  setHeaderColor?: (color: string) => void;
+  setBackgroundColor?: (color: string) => void;
+  setBottomBarColor?: (color: string) => void;
 
   enableWindowSecure?: () => void;
   disableWindowSecure?: () => void;
@@ -171,15 +180,10 @@ export function isInsideEitaa(): boolean {
 
 export function isDemoModeEnabled(): boolean {
   if (typeof window === 'undefined') return false;
+  if (process.env.NEXT_PUBLIC_ENABLE_DEMO !== 'true') return false;
+  if (isInsideEitaa()) return false;
   const params = new URLSearchParams(window.location.search);
-  if (params.get('demo') === '1') return true;
-  if (
-    process.env.NEXT_PUBLIC_ENABLE_DEMO === 'true' &&
-    !isInsideEitaa()
-  ) {
-    return true;
-  }
-  return false;
+  return params.get('demo') === '1';
 }
 
 export function safeReady(): void {
@@ -225,8 +229,7 @@ export function safeDownloadFile(url: string, fileName: string): void {
   const wa = getEitaaWebApp();
   const supportsDownload =
     isInsideEitaa() &&
-    typeof wa?.downloadFile === 'function' &&
-    (typeof wa.isVersionAtLeast !== 'function' || wa.isVersionAtLeast('8.0'));
+    typeof wa?.downloadFile === 'function';
 
   if (supportsDownload && wa?.downloadFile) {
     wa.downloadFile({ url, file_name: fileName });
@@ -430,18 +433,57 @@ export function syncThemeAndViewportCssVars(): void {
   const wa = getEitaaWebApp();
   const root = document.documentElement;
 
+  const prefersDark =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const scheme: 'light' | 'dark' =
+    wa?.colorScheme === 'dark' || (!wa?.colorScheme && prefersDark)
+      ? 'dark'
+      : 'light';
+
+  root.dataset.theme = scheme;
+  root.style.colorScheme = scheme;
+
   const tp = wa?.themeParams;
   if (tp) {
-    if (tp.bg_color) root.style.setProperty('--tg-theme-bg-color', tp.bg_color);
-    if (tp.secondary_bg_color) {
-      root.style.setProperty('--tg-theme-secondary-bg-color', tp.secondary_bg_color);
+    const entries: Array<[string, string | undefined]> = [
+      ['--tg-theme-bg-color', tp.bg_color],
+      ['--tg-theme-secondary-bg-color', tp.secondary_bg_color],
+      ['--tg-theme-text-color', tp.text_color],
+      ['--tg-theme-hint-color', tp.hint_color],
+      ['--tg-theme-link-color', tp.link_color],
+      ['--tg-theme-button-color', tp.button_color],
+      ['--tg-theme-button-text-color', tp.button_text_color],
+      ['--tg-theme-header-bg-color', tp.header_bg_color],
+      ['--tg-theme-accent-text-color', tp.accent_text_color],
+      ['--tg-theme-section-bg-color', tp.section_bg_color],
+      ['--tg-theme-section-header-text-color', tp.section_header_text_color],
+      ['--tg-theme-section-separator-color', tp.section_separator_color],
+      ['--tg-theme-subtitle-text-color', tp.subtitle_text_color],
+      ['--tg-theme-destructive-text-color', tp.destructive_text_color],
+      ['--tg-theme-bottom-bar-bg-color', tp.bottom_bar_bg_color],
+    ];
+    for (const [varName, value] of entries) {
+      if (value) {
+        root.style.setProperty(varName, value);
+      }
     }
-    if (tp.text_color) root.style.setProperty('--tg-theme-text-color', tp.text_color);
-    if (tp.hint_color) root.style.setProperty('--tg-theme-hint-color', tp.hint_color);
-    if (tp.link_color) root.style.setProperty('--tg-theme-link-color', tp.link_color);
-    if (tp.button_color) root.style.setProperty('--tg-theme-button-color', tp.button_color);
-    if (tp.button_text_color) {
-      root.style.setProperty('--tg-theme-button-text-color', tp.button_text_color);
+  }
+
+  if (isInsideEitaa()) {
+    const bgColor =
+      tp?.bg_color || (scheme === 'dark' ? '#0d1626' : '#ffffff');
+    const headerColor =
+      tp?.header_bg_color || tp?.bg_color || (scheme === 'dark' ? '#0d1626' : '#ffffff');
+    const bottomBarColor =
+      tp?.bottom_bar_bg_color || tp?.bg_color || (scheme === 'dark' ? '#0d1626' : '#ffffff');
+    try {
+      wa?.setHeaderColor?.(headerColor);
+      wa?.setBackgroundColor?.(bgColor);
+      wa?.setBottomBarColor?.(bottomBarColor);
+    } catch {
+      // Ignore unsupported color method errors on older WebViews
     }
   }
 

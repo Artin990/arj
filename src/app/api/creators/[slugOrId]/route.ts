@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { requireAuth } from '@/lib/auth';
 import { updateCreatorSchema } from '@/lib/validators';
+import { evaluateContentSafety } from '@/lib/moderation';
+import { logModerationEvent } from '@/lib/moderation-server';
+import { getClientIp } from '@/lib/admin-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,9 +24,9 @@ export async function GET(
   try {
     const creatorRes = await query(
       isUuid
-        ? `SELECT id, owner_user_id, slug, title, bio, category, eitaa_channel_url, avatar_url, created_at
+        ? `SELECT id, owner_user_id, slug, title, bio, category, eitaa_channel_url, avatar_url, verification_status, created_at
            FROM creators WHERE id = $1 LIMIT 1`
-        : `SELECT id, owner_user_id, slug, title, bio, category, eitaa_channel_url, avatar_url, created_at
+        : `SELECT id, owner_user_id, slug, title, bio, category, eitaa_channel_url, avatar_url, verification_status, created_at
            FROM creators WHERE slug = $1 LIMIT 1`,
       [slugOrId]
     );
@@ -48,14 +51,15 @@ export async function GET(
       ),
       // FAIL-CLOSED: strictly omit body_md and attachment_url from creator post listings
       query(
-        `SELECT id, creator_id, access_type, content_category, cover_image_url, min_tier_id,
+        `SELECT id, creator_id, access_type, content_category, moderation_status, cover_image_url, min_tier_id,
                 single_price_toman::bigint AS single_price_toman,
                 title, teaser_md, is_screen_protected, likes_count, created_at,
                 (attachment_url IS NOT NULL) AS has_attachment
          FROM posts
          WHERE creator_id = $1
+           AND (moderation_status = 'approved' OR $2 = true)
          ORDER BY created_at DESC`,
-        [creator.id]
+        [creator.id, creator.owner_user_id === auth.user.id]
       ),
       query(
         `SELECT s.id, s.tier_id, s.starts_at, s.expires_at, s.status,
@@ -118,8 +122,21 @@ export async function GET(
       };
     });
 
+    // Omit internal owner_user_id from public response (audit #15)
+    const publicCreator = {
+      id: creator.id,
+      slug: creator.slug,
+      title: creator.title,
+      bio: creator.bio,
+      category: creator.category,
+      eitaa_channel_url: creator.eitaa_channel_url,
+      avatar_url: creator.avatar_url,
+      verification_status: creator.verification_status || 'pending',
+      created_at: creator.created_at,
+    };
+
     return NextResponse.json({
-      creator,
+      creator: publicCreator,
       tiers: tiersRes.rows.map((t) => ({
         ...t,
         price_toman: Number(t.price_toman),
@@ -159,6 +176,29 @@ export async function PATCH(
 
   const parsed = updateCreatorSchema.safeParse(rawBody);
   if (!parsed.success) {
+    const rawObj = rawBody as {
+      title?: string;
+      bio?: string;
+      eitaaChannelUrl?: string;
+    } | null;
+    if (rawObj && (rawObj.title || rawObj.bio || rawObj.eitaaChannelUrl)) {
+      const safety = evaluateContentSafety(
+        `${rawObj.title || ''} ${rawObj.bio || ''} ${rawObj.eitaaChannelUrl || ''}`
+      );
+      if (!safety.allowed) {
+        await logModerationEvent({
+          userId: auth.user.id,
+          source: 'creator_update',
+          action: 'blocked',
+          reasonCode: safety.reasonCode || 'FORBIDDEN_CREATOR_CONTENT',
+          severity: safety.severity || 'high',
+          matchedCategory: safety.category || 'forbidden_commercial',
+          excerpt: `${rawObj.title || ''} — ${rawObj.bio || ''}`,
+          ipAddress: getClientIp(request),
+          meta: { matchedRule: safety.matchedRule },
+        });
+      }
+    }
     return NextResponse.json(
       {
         code: 'VALIDATION_ERROR',

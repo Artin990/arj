@@ -65,11 +65,21 @@ function CheckoutInner() {
     null
   );
 
+  const handleSafeBack = useCallback(() => {
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      router.back();
+    } else if (item?.creatorSlug) {
+      router.push(`/c/${item.creatorSlug}`);
+    } else {
+      router.push('/');
+    }
+  }, [item?.creatorSlug, router]);
+
   useEffect(() => {
     safeHideMainButton();
-    const cleanup = safeSetBackButton(true, () => router.back());
+    const cleanup = safeSetBackButton(true, handleSafeBack);
     return cleanup;
-  }, [router]);
+  }, [handleSafeBack]);
 
   const loadItem = useCallback(async () => {
     if (!creatorId) {
@@ -123,12 +133,12 @@ function CheckoutInner() {
           targetType: 'tip',
           targetId: null,
           title: 'حمایت اختیاری',
-          grossAmount: tipAmount,
+          grossAmount: 50000,
         });
       }
     }
     setLoading(false);
-  }, [apiFetch, creatorId, targetId, targetType, tipAmount]);
+  }, [apiFetch, creatorId, targetId, targetType]);
 
   useEffect(() => {
     if (authStatus === 'authenticated') {
@@ -259,7 +269,7 @@ function CheckoutInner() {
       <div className="flex items-center justify-between">
         <button
           type="button"
-          onClick={() => router.back()}
+          onClick={handleSafeBack}
           aria-label="بازگشت"
           className="arj-iconbtn"
         >

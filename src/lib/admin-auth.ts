@@ -59,17 +59,38 @@ export function getClientIp(request: NextRequest): string {
   return '127.0.0.1';
 }
 
+let ephemeralAdminDevSecret: string | null = null;
+
+function getAdminSessionSecret(): string {
+  const secret = process.env.ADMIN_SESSION_SECRET?.trim();
+  if (secret && secret.length >= 16 && !secret.startsWith('CHANGE_ME')) {
+    return secret;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'ADMIN_SESSION_SECRET environment variable must be configured in production.'
+    );
+  }
+  if (!ephemeralAdminDevSecret) {
+    ephemeralAdminDevSecret = crypto.randomBytes(32).toString('hex');
+    console.warn(
+      '[admin-auth] ADMIN_SESSION_SECRET is not set; using ephemeral development secret.'
+    );
+  }
+  return ephemeralAdminDevSecret;
+}
+
 export function hashUserAgent(ua: string | null): string {
-  const secret = process.env.ADMIN_SESSION_SECRET || 'arj-admin-ua-salt';
+  const secret = getAdminSessionSecret();
   return crypto
     .createHmac('sha256', secret)
-    .update(ua || 'unknown')
+    .update(`ua:${ua || 'unknown'}`)
     .digest('hex');
 }
 
 function hashSessionToken(rawToken: string): string {
-  const secret = process.env.ADMIN_SESSION_SECRET || 'arj-admin-session-salt';
-  return crypto.createHmac('sha256', secret).update(rawToken).digest('hex');
+  const secret = getAdminSessionSecret();
+  return crypto.createHmac('sha256', secret).update(`sess:${rawToken}`).digest('hex');
 }
 
 export async function checkAdminRateLimit(

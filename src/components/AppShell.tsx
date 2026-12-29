@@ -29,6 +29,7 @@ export interface AppUser {
   last_name: string | null;
   allows_write_to_pm: boolean;
   notifications_enabled: boolean;
+  consent_accepted_at?: string | null;
 }
 
 interface DialogState {
@@ -61,30 +62,47 @@ const AppContext = createContext<AppContextValue | null>(null);
 const TOKEN_STORAGE_KEY = 'arj_jwt';
 const DEVICE_STORAGE_KEY = 'arj_device_id';
 
+let memoryDeviceId: string | null = null;
+let memoryToken: string | null = null;
+
 function getOrCreateDeviceId(): string {
+  if (memoryDeviceId) return memoryDeviceId;
   try {
     const existing = window.localStorage.getItem(DEVICE_STORAGE_KEY);
-    if (existing) return existing;
+    if (existing) {
+      memoryDeviceId = existing;
+      return existing;
+    }
     const generated =
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? crypto.randomUUID()
         : `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    memoryDeviceId = generated;
     window.localStorage.setItem(DEVICE_STORAGE_KEY, generated);
     return generated;
   } catch {
-    return `dev_${Date.now()}`;
+    const generated =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    memoryDeviceId = generated;
+    return generated;
   }
 }
 
 function readStoredToken(): string | null {
+  if (memoryToken) return memoryToken;
   try {
-    return window.sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    const stored = window.sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    if (stored) memoryToken = stored;
+    return stored;
   } catch {
-    return null;
+    return memoryToken;
   }
 }
 
 function writeStoredToken(token: string | null): void {
+  memoryToken = token;
   try {
     if (token) {
       window.sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
@@ -92,7 +110,7 @@ function writeStoredToken(token: string | null): void {
       window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     }
   } catch {
-    // Ignore storage quota / privacy mode errors
+    // Ignore storage quota / partitioned iframe privacy mode errors
   }
 }
 
@@ -168,6 +186,8 @@ function MiniAppShell({ children }: { children: React.ReactNode }) {
   const [hasNetworkError, setHasNetworkError] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [dialog, setDialog] = useState<DialogState | null>(null);
+  const [acceptingConsent, setAcceptingConsent] = useState(false);
+  const readySignaledRef = useRef(false);
 
   const expiredHandledRef = useRef(false);
   const startParamRoutedRef = useRef(false);
@@ -200,6 +220,11 @@ function MiniAppShell({ children }: { children: React.ReactNode }) {
 
     if (!insideEitaa && !demoAllowed) {
       setAuthStatus('outside_eitaa');
+      if (!readySignaledRef.current) {
+        readySignaledRef.current = true;
+        safeReady();
+        safeExpand();
+      }
       return;
     }
 
@@ -270,18 +295,23 @@ function MiniAppShell({ children }: { children: React.ReactNode }) {
       setHasNetworkError(true);
       setAuthStatus('error');
       setAuthError('خطا در برقراری ارتباط با سرور.');
+    } finally {
+      if (!readySignaledRef.current) {
+        readySignaledRef.current = true;
+        safeReady();
+        safeExpand();
+      }
     }
   }, [handleAuthExpired, router]);
 
-  // SDK initialization, theme/viewport sync, SettingsButton, online/offline listeners
+  // SDK theme/viewport/safeArea sync, SettingsButton, online/offline listeners
   useEffect(() => {
-    safeReady();
-    safeExpand();
     syncThemeAndViewportCssVars();
 
     const wa = getEitaaWebApp();
 
     const onThemeChanged = () => syncThemeAndViewportCssVars();
+    const onSafeAreaChanged = () => syncThemeAndViewportCssVars();
     const onViewportChanged = (payload?: unknown) => {
       const event = payload as { isStateStable?: boolean } | undefined;
       if (!event || event.isStateStable === true) {
@@ -291,6 +321,8 @@ function MiniAppShell({ children }: { children: React.ReactNode }) {
 
     wa?.onEvent?.('themeChanged', onThemeChanged);
     wa?.onEvent?.('viewportChanged', onViewportChanged);
+    wa?.onEvent?.('safeAreaChanged', onSafeAreaChanged);
+    wa?.onEvent?.('contentSafeAreaChanged', onSafeAreaChanged);
 
     const onSettingsClick = () => {
       router.push('/settings');
@@ -330,6 +362,8 @@ function MiniAppShell({ children }: { children: React.ReactNode }) {
     return () => {
       wa?.offEvent?.('themeChanged', onThemeChanged);
       wa?.offEvent?.('viewportChanged', onViewportChanged);
+      wa?.offEvent?.('safeAreaChanged', onSafeAreaChanged);
+      wa?.offEvent?.('contentSafeAreaChanged', onSafeAreaChanged);
       wa?.SettingsButton?.offClick(onSettingsClick);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
@@ -492,7 +526,33 @@ function MiniAppShell({ children }: { children: React.ReactNode }) {
     });
   }, [performPreloadAuth]);
 
+  const handleAcceptConsent = useCallback(async () => {
+    if (acceptingConsent) return;
+    setAcceptingConsent(true);
+    const res = await apiFetch<{ consent_accepted_at: string | null }>(
+      '/api/me/settings',
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ accept_consent: true }),
+      }
+    );
+    setAcceptingConsent(false);
+    if (res.ok) {
+      setUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              consent_accepted_at:
+                res.data?.consent_accepted_at || new Date().toISOString(),
+            }
+          : prev
+      );
+    }
+  }, [acceptingConsent, apiFetch]);
+
   const showOffline = !isOnline || hasNetworkError;
+  const needsConsent =
+    authStatus === 'authenticated' && Boolean(user) && !user?.consent_accepted_at;
 
   return (
     <AppContext.Provider
@@ -516,20 +576,35 @@ function MiniAppShell({ children }: { children: React.ReactNode }) {
           <OfflineBanner onRetry={retryConnection} retrying={retrying} />
         )}
 
-        {authStatus === 'outside_eitaa' ? (
+        {authStatus === 'loading' ? (
           <main className="mx-auto flex min-h-[80vh] max-w-md flex-col items-center justify-center gap-4 px-5 py-16 text-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[var(--tg-theme-secondary-bg-color,#f1f5f9)] text-3xl">
-              🌿
-            </div>
-            <h1 className="text-xl font-bold">ارج فقط درون ایتا اجرا می‌شود</h1>
+            <img
+              src="/images/arj-logo.png"
+              alt="ارج"
+              width={64}
+              height={64}
+              className="h-16 w-16 animate-pulse rounded-2xl object-cover"
+            />
+            <p className="text-sm font-bold arj-hint">در حال آماده‌سازی ارج…</p>
+          </main>
+        ) : authStatus === 'outside_eitaa' ? (
+          <main className="mx-auto flex min-h-[80vh] max-w-md flex-col items-center justify-center gap-4 px-5 py-16 text-center">
+            <img
+              src="/images/arj-logo.png"
+              alt="ارج"
+              width={64}
+              height={64}
+              className="h-16 w-16 rounded-2xl object-cover"
+            />
+            <h1 className="text-xl font-bold">ارج فقط درون پیام‌رسان اجرا می‌شود</h1>
             <p className="text-sm leading-7 arj-hint">
-              برای استفاده از باشگاه حامیان و دسترسی به محتوای ویژه، این برنامه را مستقیماً از داخل ایتا باز کنید.
+              برای استفاده از باشگاه حامیان و دسترسی به محتوای ویژه، این برنامک را مستقیماً از داخل پیام‌رسان باز کنید.
             </p>
             <a
               href="https://eitaa.com/arj_app"
               className="arj-btn-primary inline-flex min-h-[44px] items-center justify-center px-6 text-sm font-semibold"
             >
-              باز کردن ارج در ایتا
+              باز کردن برنامک ارج
             </a>
           </main>
         ) : authStatus === 'expired' ? (
@@ -561,6 +636,26 @@ function MiniAppShell({ children }: { children: React.ReactNode }) {
             <PageTransition>{children}</PageTransition>
             <BottomNav />
           </>
+        )}
+
+        {/* Explicit Privacy & Data Consent Modal on First Entry (Clause 6) */}
+        {needsConsent && (
+          <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-4 sm:items-center">
+            <div className="arj-card w-full max-w-sm space-y-3.5 p-5 shadow-2xl">
+              <h2 className="text-base font-black">حریم خصوصی و رضایت استفاده</h2>
+              <p className="text-xs leading-6 arj-hint">
+                برنامک «ارج» صرفاً شناسه کاربری، نام نمایشی و وضعیت عضویت شما را برای مدیریت دسترسی به مطالب ویژه و ارسال اعلان مطالب جدید (در صورت فعال‌بودن) ذخیره می‌کند. هیچ اطلاعات بانکی ذخیره نمی‌شود و هر زمان می‌توانید از بخش تنظیمات، اعلان‌ها را غیرفعال یا حساب و داده‌های خود را به‌طور کامل حذف کنید.
+              </p>
+              <button
+                type="button"
+                disabled={acceptingConsent}
+                onClick={() => void handleAcceptConsent()}
+                className="arj-btn-primary w-full text-sm"
+              >
+                {acceptingConsent ? 'در حال ثبت…' : 'می‌پذیرم و ادامه می‌دهم'}
+              </button>
+            </div>
+          </div>
         )}
 
         {/* Native-style fallback dialog for ?demo=1 outside Eitaa */}

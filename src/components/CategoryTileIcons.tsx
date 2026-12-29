@@ -24,6 +24,15 @@ export function CategoryTileIcon({ id }: { id: string }) {
         </svg>
       );
 
+    case 'studio':
+      return (
+        <svg viewBox="0 0 48 48" className="h-11 w-11" fill="none" aria-hidden="true">
+          <ellipse cx="24" cy="40.5" rx="13" ry="2.6" fill="#0B1F4B" fillOpacity="0.1" />
+          <rect x="9" y="12" width="30" height="24" rx="8" fill="#0B1F4B" />
+          <path d="M18 24H30M26 19L31 24L26 29" stroke="#FAD568" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+
     case 'shop':
       return (
         <svg viewBox="0 0 48 48" className="h-11 w-11" fill="none" aria-hidden="true">

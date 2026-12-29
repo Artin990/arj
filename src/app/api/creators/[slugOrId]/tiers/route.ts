@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { requireAuth } from '@/lib/auth';
 import { upsertTierSchema } from '@/lib/validators';
+import { evaluateContentSafety } from '@/lib/moderation';
+import { logModerationEvent } from '@/lib/moderation-server';
+import { getClientIp } from '@/lib/admin-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +29,25 @@ export async function POST(
 
   const parsed = upsertTierSchema.safeParse(rawBody);
   if (!parsed.success) {
+    const rawObj = rawBody as { title?: string; description?: string } | null;
+    if (rawObj && (rawObj.title || rawObj.description)) {
+      const safety = evaluateContentSafety(
+        `${rawObj.title || ''} ${rawObj.description || ''}`
+      );
+      if (!safety.allowed) {
+        await logModerationEvent({
+          userId: auth.user.id,
+          source: 'tier_upsert',
+          action: 'blocked',
+          reasonCode: safety.reasonCode || 'FORBIDDEN_TIER_CONTENT',
+          severity: safety.severity || 'medium',
+          matchedCategory: safety.category || 'forbidden_commercial',
+          excerpt: `${rawObj.title || ''} — ${rawObj.description || ''}`,
+          ipAddress: getClientIp(request),
+          meta: { matchedRule: safety.matchedRule },
+        });
+      }
+    }
     return NextResponse.json(
       {
         code: 'VALIDATION_ERROR',

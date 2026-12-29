@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import jwt, { SignOptions } from 'jsonwebtoken';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
@@ -6,6 +7,7 @@ export interface SessionJwtPayload {
   sub: string;
   eitaaUserId: number;
   deviceId: string;
+  isDemo?: boolean;
 }
 
 export interface AuthenticatedUser {
@@ -17,10 +19,24 @@ export interface AuthenticatedUser {
   notifications_enabled: boolean;
   welcomed_at: string | null;
   last_device_id: string | null;
+  consent_accepted_at: string | null;
 }
 
-function getJwtSecret(): string {
-  return process.env.JWT_SECRET || 'arj-dev-fallback-secret-change-in-production';
+let ephemeralDevSecret: string | null = null;
+
+export function getJwtSecret(): string {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (secret && secret.length >= 16 && !secret.startsWith('CHANGE_ME')) {
+    return secret;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET environment variable must be configured in production.');
+  }
+  if (!ephemeralDevSecret) {
+    ephemeralDevSecret = crypto.randomBytes(32).toString('hex');
+    console.warn('[auth] JWT_SECRET is not set; using ephemeral development secret.');
+  }
+  return ephemeralDevSecret;
 }
 
 export function signSessionToken(payload: SessionJwtPayload): string {
@@ -49,6 +65,7 @@ export function verifySessionToken(token: string): SessionJwtPayload | null {
       sub: decoded.sub,
       eitaaUserId: decoded.eitaaUserId,
       deviceId: decoded.deviceId,
+      isDemo: Boolean(decoded.isDemo),
     };
   } catch {
     return null;
@@ -56,7 +73,7 @@ export function verifySessionToken(token: string): SessionJwtPayload | null {
 }
 
 export type RequireAuthResult =
-  | { ok: true; user: AuthenticatedUser; deviceId: string }
+  | { ok: true; user: AuthenticatedUser; deviceId: string; isDemo: boolean }
   | { ok: false; response: NextResponse };
 
 export async function requireAuth(request: NextRequest): Promise<RequireAuthResult> {
@@ -86,7 +103,8 @@ export async function requireAuth(request: NextRequest): Promise<RequireAuthResu
   try {
     const res = await query<AuthenticatedUser>(
       `SELECT id, eitaa_user_id::bigint AS eitaa_user_id, first_name, last_name,
-              allows_write_to_pm, notifications_enabled, welcomed_at, last_device_id
+              allows_write_to_pm, notifications_enabled, welcomed_at, last_device_id,
+              consent_accepted_at
        FROM users
        WHERE id = $1`,
       [payload.sub]
@@ -103,6 +121,16 @@ export async function requireAuth(request: NextRequest): Promise<RequireAuthResu
     }
 
     const row = res.rows[0];
+    if (row.last_device_id && payload.deviceId !== row.last_device_id) {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          { code: 'DEVICE_MISMATCH', error: 'نشست متعلق به این دستگاه نیست. لطفاً برنامک را دوباره باز کنید.' },
+          { status: 401 }
+        ),
+      };
+    }
+
     return {
       ok: true,
       user: {
@@ -110,6 +138,7 @@ export async function requireAuth(request: NextRequest): Promise<RequireAuthResu
         eitaa_user_id: Number(row.eitaa_user_id),
       },
       deviceId: payload.deviceId,
+      isDemo: Boolean(payload.isDemo),
     };
   } catch (err) {
     console.error('[auth] requireAuth DB error:', err);

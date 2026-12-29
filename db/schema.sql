@@ -9,8 +9,11 @@ CREATE TABLE IF NOT EXISTS users (
   notifications_enabled BOOLEAN DEFAULT true,
   welcomed_at TIMESTAMPTZ,
   last_device_id TEXT,
+  consent_accepted_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ DEFAULT now()
 );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS consent_accepted_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS creators (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -21,9 +24,24 @@ CREATE TABLE IF NOT EXISTS creators (
   category TEXT NOT NULL,
   eitaa_channel_url TEXT NOT NULL,
   avatar_url TEXT,
+  verification_status TEXT NOT NULL DEFAULT 'pending' CHECK (verification_status IN ('pending', 'verified', 'rejected')),
+  verification_note TEXT NULL,
   accepted_terms_at TIMESTAMPTZ NOT NULL,
   created_at TIMESTAMPTZ DEFAULT now()
 );
+
+ALTER TABLE creators ADD COLUMN IF NOT EXISTS verification_status TEXT NOT NULL DEFAULT 'pending';
+ALTER TABLE creators ADD COLUMN IF NOT EXISTS verification_note TEXT NULL;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'creators_verification_status_check'
+  ) THEN
+    ALTER TABLE creators
+      ADD CONSTRAINT creators_verification_status_check
+      CHECK (verification_status IN ('pending', 'verified', 'rejected'));
+  END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS tiers (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -51,6 +69,8 @@ CREATE TABLE IF NOT EXISTS posts (
   media_images JSONB NOT NULL DEFAULT '[]'::jsonb,
   video_url TEXT NULL,
   content_category TEXT NOT NULL DEFAULT 'article' CHECK (content_category IN ('educational', 'shop', 'article', 'podcast', 'recipe', 'behind_scenes')),
+  moderation_status TEXT NOT NULL DEFAULT 'approved' CHECK (moderation_status IN ('pending_review', 'approved', 'rejected')),
+  moderation_note TEXT NULL,
   is_screen_protected BOOLEAN DEFAULT true,
   likes_count INT DEFAULT 0,
   created_at TIMESTAMPTZ DEFAULT now()
@@ -61,6 +81,8 @@ ALTER TABLE posts ADD COLUMN IF NOT EXISTS cover_image_url TEXT NULL;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS media_images JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS video_url TEXT NULL;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS content_category TEXT NOT NULL DEFAULT 'article';
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS moderation_status TEXT NOT NULL DEFAULT 'approved';
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS moderation_note TEXT NULL;
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -69,6 +91,13 @@ BEGIN
     ALTER TABLE posts
       ADD CONSTRAINT posts_content_category_check
       CHECK (content_category IN ('educational', 'shop', 'article', 'podcast', 'recipe', 'behind_scenes'));
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'posts_moderation_status_check'
+  ) THEN
+    ALTER TABLE posts
+      ADD CONSTRAINT posts_moderation_status_check
+      CHECK (moderation_status IN ('pending_review', 'approved', 'rejected'));
   END IF;
 END $$;
 
@@ -178,11 +207,33 @@ CREATE TABLE IF NOT EXISTS moderation_logs (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS uploaded_files (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  filename TEXT UNIQUE NOT NULL,
+  kind TEXT NOT NULL,
+  size_bytes BIGINT NOT NULL CHECK (size_bytes >= 0),
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS content_reports (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  reporter_user_id UUID NULL REFERENCES users(id) ON DELETE SET NULL,
+  target_type TEXT NOT NULL CHECK (target_type IN ('post', 'creator')),
+  target_id UUID NOT NULL,
+  reason TEXT NOT NULL,
+  details TEXT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'reviewed', 'dismissed')),
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
 -- Indexes
 CREATE INDEX IF NOT EXISTS idx_creators_owner_user_id ON creators(owner_user_id);
+CREATE INDEX IF NOT EXISTS idx_creators_verification_status ON creators(verification_status);
 CREATE INDEX IF NOT EXISTS idx_tiers_creator_id ON tiers(creator_id);
 CREATE INDEX IF NOT EXISTS idx_posts_creator_id_created_at ON posts(creator_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_content_category ON posts(content_category);
+CREATE INDEX IF NOT EXISTS idx_posts_moderation_status ON posts(moderation_status);
 CREATE INDEX IF NOT EXISTS idx_subscriptions_user_creator_status ON subscriptions(user_id, creator_id, status);
 CREATE INDEX IF NOT EXISTS idx_subscriptions_expires_at ON subscriptions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_orders_user_id_created_at ON orders(user_id, created_at DESC);
@@ -194,3 +245,5 @@ CREATE INDEX IF NOT EXISTS idx_admin_login_attempts_ip_created ON admin_login_at
 CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_created ON admin_audit_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_moderation_logs_created ON moderation_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_moderation_logs_user_created ON moderation_logs(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_uploaded_files_user_id ON uploaded_files(user_id);
+CREATE INDEX IF NOT EXISTS idx_content_reports_status_created ON content_reports(status, created_at DESC);

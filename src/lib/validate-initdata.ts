@@ -16,6 +16,7 @@ export type ValidateInitDataResult =
       user: ValidatedEitaaUser;
       authDate: number;
       startParam: string | null;
+      deviceId: string | null;
     }
   | {
       ok: false;
@@ -92,12 +93,14 @@ export function validateInitData(
     };
   }
 
-  const tgSecret = crypto
+  // Official Eitaa docs: HMAC-SHA256(key="WebAppData", msg=appToken)
+  const docSecret = crypto
     .createHmac('sha256', 'WebAppData')
     .update(appToken)
     .digest();
 
-  const docSecret = crypto
+  // Telegram-derived libraries: HMAC-SHA256(key=appToken, msg="WebAppData")
+  const tgSecret = crypto
     .createHmac('sha256', appToken)
     .update('WebAppData')
     .digest();
@@ -107,20 +110,20 @@ export function validateInitData(
 
   const candidates: Array<{ variant: HmacVariant; hash: string }> = [
     {
-      variant: 'tg_decoded',
-      hash: crypto.createHmac('sha256', tgSecret).update(decodedCheckString).digest('hex'),
-    },
-    {
-      variant: 'tg_raw',
-      hash: crypto.createHmac('sha256', tgSecret).update(rawCheckString).digest('hex'),
-    },
-    {
       variant: 'doc_decoded',
       hash: crypto.createHmac('sha256', docSecret).update(decodedCheckString).digest('hex'),
     },
     {
       variant: 'doc_raw',
       hash: crypto.createHmac('sha256', docSecret).update(rawCheckString).digest('hex'),
+    },
+    {
+      variant: 'tg_decoded',
+      hash: crypto.createHmac('sha256', tgSecret).update(decodedCheckString).digest('hex'),
+    },
+    {
+      variant: 'tg_raw',
+      hash: crypto.createHmac('sha256', tgSecret).update(rawCheckString).digest('hex'),
     },
   ];
 
@@ -141,11 +144,16 @@ export function validateInitData(
   const authDate = Number(authDateRaw);
   const nowSeconds = Math.floor(Date.now() / 1000);
 
-  if (!Number.isFinite(authDate) || authDate <= 0 || nowSeconds - authDate > maxAgeSeconds) {
+  if (
+    !Number.isFinite(authDate) ||
+    authDate <= 0 ||
+    authDate > nowSeconds + 60 ||
+    nowSeconds - authDate > maxAgeSeconds
+  ) {
     return {
       ok: false,
       code: 'AUTH_DATE_EXPIRED',
-      message: 'نشست منقضی شده است. لطفاً برنامک را ببندید و دوباره باز کنید.',
+      message: 'نشست منقضی یا نامعتبر است. لطفاً برنامک را ببندید و دوباره باز کنید.',
     };
   }
 
@@ -179,6 +187,7 @@ export function validateInitData(
       },
       authDate,
       startParam: params.get('start_param') || null,
+      deviceId: params.get('device_id') || null,
     };
   } catch {
     return {

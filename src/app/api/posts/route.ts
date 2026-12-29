@@ -27,8 +27,10 @@ export async function GET(request: NextRequest) {
          FROM posts p
          JOIN creators c ON c.id = p.creator_id
          LEFT JOIN tiers mt ON mt.id = p.min_tier_id
+         WHERE p.moderation_status = 'approved' OR c.owner_user_id = $1
          ORDER BY p.created_at DESC
-         LIMIT 100`
+         LIMIT 100`,
+        [user.id]
       ),
       query<{ creator_id: string; max_price: string }>(
         `SELECT s.creator_id, MAX(t.price_toman)::bigint AS max_price

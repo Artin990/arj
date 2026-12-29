@@ -7,7 +7,7 @@ import type { ModerationSeverity } from '@/lib/moderation';
 export async function logModerationEvent(params: {
   userId?: string | null;
   creatorId?: string | null;
-  source: 'post_create' | 'creator_create' | 'creator_update' | 'upload';
+  source: 'post_create' | 'creator_create' | 'creator_update' | 'tier_upsert' | 'upload';
   action: 'blocked' | 'flagged';
   reasonCode: string;
   severity: ModerationSeverity;

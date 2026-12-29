@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { requireAdminAuth } from '@/lib/admin-auth';
+import { signMediaUrl } from '@/lib/media-token';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +19,7 @@ export async function GET(request: NextRequest) {
       auditRes,
       moderationRes,
       loginAttemptsRes,
+      reportsRes,
     ] = await Promise.all([
       query<{
         users_count: string;
@@ -27,6 +29,9 @@ export async function GET(request: NextRequest) {
         paid_orders_count: string;
         total_revenue_toman: string;
         blocked_24h_count: string;
+        pending_review_posts_count: string;
+        pending_creators_count: string;
+        open_reports_count: string;
       }>(`
         SELECT
           (SELECT COUNT(*)::text FROM users) AS users_count,
@@ -35,7 +40,10 @@ export async function GET(request: NextRequest) {
           (SELECT COUNT(*)::text FROM subscriptions WHERE status = 'active' AND expires_at > now()) AS active_subs_count,
           (SELECT COUNT(*)::text FROM orders WHERE status = 'paid') AS paid_orders_count,
           (SELECT COALESCE(SUM(net_amount_toman), 0)::text FROM orders WHERE status = 'paid') AS total_revenue_toman,
-          (SELECT COUNT(*)::text FROM moderation_logs WHERE action = 'blocked' AND created_at > now() - interval '24 hours') AS blocked_24h_count
+          (SELECT COUNT(*)::text FROM moderation_logs WHERE action = 'blocked' AND created_at > now() - interval '24 hours') AS blocked_24h_count,
+          (SELECT COUNT(*)::text FROM posts WHERE moderation_status = 'pending_review') AS pending_review_posts_count,
+          (SELECT COUNT(*)::text FROM creators WHERE verification_status = 'pending') AS pending_creators_count,
+          (SELECT COUNT(*)::text FROM content_reports WHERE status = 'open') AS open_reports_count
       `),
       query<{
         id: string;
@@ -43,6 +51,8 @@ export async function GET(request: NextRequest) {
         title: string;
         category: string;
         eitaa_channel_url: string;
+        verification_status: string;
+        verification_note: string | null;
         created_at: string;
         posts_count: string;
         active_subs_count: string;
@@ -53,6 +63,8 @@ export async function GET(request: NextRequest) {
           c.title,
           c.category,
           c.eitaa_channel_url,
+          c.verification_status,
+          c.verification_note,
           c.created_at,
           (SELECT COUNT(*)::text FROM posts p WHERE p.creator_id = c.id) AS posts_count,
           (SELECT COUNT(*)::text FROM subscriptions s WHERE s.creator_id = c.id AND s.status = 'active' AND s.expires_at > now()) AS active_subs_count
@@ -65,6 +77,13 @@ export async function GET(request: NextRequest) {
         title: string;
         access_type: string;
         content_category: string;
+        moderation_status: string;
+        moderation_note: string | null;
+        cover_image_url: string | null;
+        video_url: string | null;
+        attachment_url: string | null;
+        attachment_name: string | null;
+        media_images: string[];
         single_price_toman: string | null;
         likes_count: number;
         created_at: string;
@@ -76,6 +95,13 @@ export async function GET(request: NextRequest) {
           p.title,
           p.access_type,
           p.content_category,
+          p.moderation_status,
+          p.moderation_note,
+          p.cover_image_url,
+          p.video_url,
+          p.attachment_url,
+          p.attachment_name,
+          p.media_images,
           p.single_price_toman::text,
           p.likes_count,
           p.created_at,
@@ -83,7 +109,7 @@ export async function GET(request: NextRequest) {
           c.slug AS creator_slug
         FROM posts p
         JOIN creators c ON c.id = p.creator_id
-        ORDER BY p.created_at DESC
+        ORDER BY (CASE WHEN p.moderation_status = 'pending_review' THEN 0 ELSE 1 END), p.created_at DESC
         LIMIT 150
       `),
       query<{
@@ -194,9 +220,24 @@ export async function GET(request: NextRequest) {
         ORDER BY created_at DESC
         LIMIT 50
       `),
+      query<{
+        id: string;
+        target_type: string;
+        target_id: string;
+        reason: string;
+        details: string | null;
+        status: string;
+        created_at: string;
+      }>(`
+        SELECT id, target_type, target_id, reason, details, status, created_at
+        FROM content_reports
+        ORDER BY created_at DESC
+        LIMIT 80
+      `),
     ]);
 
     const k = kpiRes.rows[0];
+    const adminPreviewUid = `admin:${auth.session.id}`;
     return NextResponse.json(
       {
         kpi: {
@@ -207,6 +248,9 @@ export async function GET(request: NextRequest) {
           paidOrders: Number(k?.paid_orders_count || 0),
           totalRevenueToman: Number(k?.total_revenue_toman || 0),
           blockedAttempts24h: Number(k?.blocked_24h_count || 0),
+          pendingReviewPosts: Number(k?.pending_review_posts_count || 0),
+          pendingCreators: Number(k?.pending_creators_count || 0),
+          openReports: Number(k?.open_reports_count || 0),
         },
         creators: creatorsRes.rows.map((r) => ({
           ...r,
@@ -218,6 +262,14 @@ export async function GET(request: NextRequest) {
           single_price_toman: r.single_price_toman
             ? Number(r.single_price_toman)
             : null,
+          cover_image_url: signMediaUrl(r.cover_image_url, adminPreviewUid),
+          video_url: signMediaUrl(r.video_url, adminPreviewUid),
+          attachment_url: signMediaUrl(r.attachment_url, adminPreviewUid),
+          media_images: Array.isArray(r.media_images)
+            ? r.media_images
+                .map((u) => signMediaUrl(u, adminPreviewUid))
+                .filter((u): u is string => Boolean(u))
+            : [],
         })),
         coupons: couponsRes.rows,
         orders: ordersRes.rows.map((r) => ({
@@ -229,6 +281,7 @@ export async function GET(request: NextRequest) {
         auditLogs: auditRes.rows,
         moderationLogs: moderationRes.rows,
         loginAttempts: loginAttemptsRes.rows,
+        reports: reportsRes.rows,
       },
       { status: 200, headers: { 'Cache-Control': 'no-store' } }
     );

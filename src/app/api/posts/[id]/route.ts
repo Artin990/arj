@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query, logAnalyticsEvent } from '@/lib/db';
 import { requireAuth } from '@/lib/auth';
+import { signMediaUrl } from '@/lib/media-token';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +25,7 @@ export async function GET(
 
   try {
     const postRes = await query(
-      `SELECT p.id, p.creator_id, p.access_type, p.content_category, p.cover_image_url,
+      `SELECT p.id, p.creator_id, p.access_type, p.content_category, p.moderation_status, p.cover_image_url,
               p.media_images, p.video_url, p.min_tier_id,
               p.single_price_toman::bigint AS single_price_toman,
               p.title, p.teaser_md, p.body_md, p.attachment_url, p.attachment_name,
@@ -51,6 +52,15 @@ export async function GET(
 
     const row = postRes.rows[0];
     const isOwner = row.creator_owner_user_id === auth.user.id;
+    if (row.moderation_status && row.moderation_status !== 'approved' && !isOwner) {
+      return NextResponse.json(
+        {
+          code: 'POST_PENDING_MODERATION',
+          error: 'این مطلب در صف نظارت انسانی است و هنوز منتشر نشده است.',
+        },
+        { status: 403 }
+      );
+    }
     let unlocked = false;
 
     if (isOwner || row.access_type === 'free') {
@@ -118,16 +128,22 @@ export async function GET(
     };
 
     if (unlocked) {
+      const signedMediaImages = Array.isArray(row.media_images)
+        ? (row.media_images as string[])
+            .map((u) => signMediaUrl(u, auth.user.id))
+            .filter((u): u is string => Boolean(u))
+        : [];
       return NextResponse.json({
         unlocked: true,
         post: {
           ...basePost,
           body_md: row.body_md as string,
-          media_images: Array.isArray(row.media_images)
-            ? (row.media_images as string[])
-            : [],
-          video_url: (row.video_url as string | null) || null,
-          attachment_url: row.attachment_url as string | null,
+          media_images: signedMediaImages,
+          video_url: signMediaUrl(row.video_url as string | null, auth.user.id),
+          attachment_url: signMediaUrl(
+            row.attachment_url as string | null,
+            auth.user.id
+          ),
           attachment_name: row.attachment_name as string | null,
         },
       });

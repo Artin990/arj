@@ -5,8 +5,22 @@ import { requireAuth } from '@/lib/auth';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
+  if (process.env.NEXT_PUBLIC_ENABLE_DEMO !== 'true') {
+    return NextResponse.json(
+      { code: 'DEMO_DISABLED', error: 'حالت دمو غیرفعال است.' },
+      { status: 403 }
+    );
+  }
+
   const auth = await requireAuth(request);
   if (!auth.ok) return auth.response;
+
+  if (!auth.isDemo) {
+    return NextResponse.json(
+      { code: 'FORBIDDEN', error: 'بازنشانی فقط در حالت دمو مجاز است.' },
+      { status: 403 }
+    );
+  }
 
   try {
     await withTransaction(async (client) => {

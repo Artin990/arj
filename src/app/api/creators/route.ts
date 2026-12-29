@@ -24,10 +24,15 @@ export async function POST(request: NextRequest) {
 
   const parsed = createCreatorSchema.safeParse(rawBody);
   if (!parsed.success) {
-    const rawObj = rawBody as { title?: string; bio?: string } | null;
-    if (rawObj && (rawObj.title || rawObj.bio)) {
+    const rawObj = rawBody as {
+      slug?: string;
+      title?: string;
+      bio?: string;
+      eitaaChannelUrl?: string;
+    } | null;
+    if (rawObj && (rawObj.slug || rawObj.title || rawObj.bio || rawObj.eitaaChannelUrl)) {
       const safety = evaluateContentSafety(
-        `${rawObj.title || ''} ${rawObj.bio || ''}`
+        `${rawObj.slug || ''} ${rawObj.title || ''} ${rawObj.bio || ''} ${rawObj.eitaaChannelUrl || ''}`
       );
       if (!safety.allowed) {
         await logModerationEvent({
@@ -37,7 +42,7 @@ export async function POST(request: NextRequest) {
           reasonCode: safety.reasonCode || 'FORBIDDEN_CREATOR_CONTENT',
           severity: safety.severity || 'high',
           matchedCategory: safety.category || 'forbidden_commercial',
-          excerpt: `${rawObj.title || ''} — ${rawObj.bio || ''}`,
+          excerpt: `${rawObj.slug || ''} — ${rawObj.title || ''} — ${rawObj.bio || ''}`,
           ipAddress: getClientIp(request),
           meta: { matchedRule: safety.matchedRule },
         });
